@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#06090c">
+<title>Lente</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter+Tight:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: terse machine, speaks only when it fails
+   IDEA: an image-analysis console you command by voice: "ingrandisci il 3", it just does it
+   PICTURE: the screen itself, a numbered grid of album covers in cold phosphor, zooming on command
+   COLOUR+TYPE: blue-black glass, white-cyan phosphor, one red "live" lamp; Plex Mono labels, Inter Tight names
+   LAYOUT: phone first: status bar, big screen, now-playing strip, arm button */
+:root{--bg:#06090c;--glass:#0b141a;--line:#1d2c35;--ink:#d8eef3;--dim:#7d98a3;--ph:#8fe6ff;--red:#ff3b30;--ok:#5dffb0}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Inter Tight",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+button,input,select{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-rows:auto 1fr auto auto;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);max-width:900px;margin:0 auto}
+</style>
+</head>
+<body>
+<div class="app">
+
+<style>
+.top{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:12px;letter-spacing:.02em}
+.lamp{width:10px;height:10px;border-radius:50%;background:#2a3a43;box-shadow:0 0 0 2px #0e171d}
+.lamp.on{background:var(--red);box-shadow:0 0 10px var(--red)}
+.lamp.wait{background:#ffb020;box-shadow:0 0 8px #ffb020}
+.top .st{flex:1;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meter{width:56px;height:6px;background:#0e1a21;border-radius:3px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--ph);transition:width .08s}
+.iconbtn{background:none;border:1px solid var(--line);border-radius:8px;width:40px;height:36px;display:grid;place-items:center;cursor:pointer}
+.iconbtn:focus-visible,.arm:focus-visible,.btn:focus-visible{outline:2px solid var(--ph);outline-offset:2px}
+</style>
+<header class="top mono">
+  <span class="lamp" id="lamp"></span>
+  <span class="st" id="status">Spento</span>
+  <span class="meter" aria-hidden="true"><i id="lvl"></i></span>
+  <button class="iconbtn" id="gear" aria-label="Impostazioni">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+</header>
+
+<style>
+.screen{position:relative;margin:10px 12px;border:1px solid var(--line);border-radius:14px;background:radial-gradient(120% 90% at 50% 40%,#0f1d25 0%,var(--glass) 55%,#070d11 100%);overflow:hidden}
+.screen::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px);mix-blend-mode:screen}
+.hud{position:absolute;left:12px;right:12px;top:10px;display:flex;justify-content:space-between;font-size:11px;color:var(--dim);z-index:2;pointer-events:none}
+.hud b{color:var(--ph);font-weight:500}
+.view{position:absolute;inset:34px 0 0;overflow-y:auto;padding:4px 12px 16px;scrollbar-width:none}
+.view::-webkit-scrollbar{display:none}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(min-width:620px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.cell{position:relative;cursor:pointer}
+.cell .img{position:relative;aspect-ratio:1;border-radius:6px;overflow:hidden;background:#0d1a20;border:1px solid #16252d}
+.cell img{width:100%;height:100%;object-fit:cover;filter:grayscale(1) contrast(1.15) brightness(.9) sepia(.25) hue-rotate(160deg);transition:filter .3s}
+.cell.hot img{filter:none}
+.cell .n{position:absolute;left:5px;top:4px;font:600 13px "IBM Plex Mono",monospace;color:#fff;text-shadow:0 0 6px #000,0 0 2px #000}
+.cell .t{font-size:12.5px;line-height:1.25;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cell .s{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.empty{height:100%;display:grid;place-items:center;text-align:center;color:var(--dim);padding:20px}
+.empty h1{font:600 30px/1.05 "Inter Tight",sans-serif;color:var(--ink);margin:0 0 10px;text-wrap:balance}
+.empty p{margin:4px 0;font-size:14px}
+.empty .ex{font-family:"IBM Plex Mono",monospace;color:var(--ph);font-size:13px}
+.zoom{animation:zin .45s cubic-bezier(.2,.8,.2,1)}
+@keyframes zin{from{transform:scale(.55);opacity:0;filter:blur(6px)}to{transform:none;opacity:1;filter:none}}
+.zhead{display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);gap:12px;align-items:end}
+.zimg{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;border:1px solid #23404d}
+.zimg img{width:100%;height:100%;object-fit:cover}
+.zimg::before,.zimg::after{content:"";position:absolute;background:rgba(143,230,255,.55);z-index:1}
+.zimg::before{left:50%;top:0;bottom:0;width:1px}.zimg::after{top:50%;left:0;right:0;height:1px}
+.ztitle{font:700 22px/1.1 "Inter Tight",sans-serif;text-wrap:balance}
+.zsub{color:var(--dim);font-size:13px;margin-top:4px}
+.tracks{list-style:none;margin:14px 0 0;padding:0;counter-reset:t}
+.tracks li{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;gap:8px;padding:8px 2px;border-top:1px solid #14232b;font-size:14px;cursor:pointer}
+.tracks li span:first-child{font-family:"IBM Plex Mono",monospace;color:var(--ph)}
+.tracks li .d{font-family:"IBM Plex Mono",monospace;color:var(--dim);font-size:12px}
+.tracks li.hot{color:var(--ok)}
+.caption{position:absolute;left:12px;right:12px;bottom:12px;z-index:3;background:rgba(5,10,13,.92);border:1px solid #23404d;border-radius:10px;padding:12px 14px;font-size:15px;display:none}
+.caption.show{display:block;animation:zin .3s ease-out}
+.caption.err{border-color:var(--red)}
+</style>
+<main class="screen" id="screen">
+  <div class="hud mono"><span id="hudL">LENTE</span><span id="hudR"></span></div>
+  <div class="view" id="view"></div>
+  <div class="caption" id="caption" role="status" aria-live="polite"></div>
+</main>
+
+<style>
+.np{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;margin:0 12px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#0a1217}
+.np[hidden]{display:none}
+.np img{width:44px;height:44px;border-radius:5px;object-fit:cover;background:#0f1b21}
+.np .a{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np .b{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np .ic{font-size:11px;color:var(--dim)}
+.log{margin:8px 14px 0;font-size:12.5px;color:var(--dim);min-height:1.5em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log b{color:var(--ph);font-weight:500}
+.bottom{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px 12px}
+.type{display:flex;gap:6px}
+.type input{flex:1;height:44px;border-radius:10px;border:1px solid var(--line);background:#0a1217;padding:0 12px;font-size:16px}
+.type input:focus{outline:2px solid var(--ph);outline-offset:1px}
+.arm{width:76px;height:76px;border-radius:50%;border:2px solid #2a3a43;background:radial-gradient(circle at 50% 40%,#1a2830,#0b1216);display:grid;place-items:center;cursor:pointer;position:relative}
+.arm.on{border-color:var(--red);box-shadow:0 0 0 6px rgba(255,59,48,.12),0 0 24px rgba(255,59,48,.35)}
+.arm span{font:600 11px "IBM Plex Mono",monospace;letter-spacing:.04em}
+.arm.on span{color:var(--red)}
+</style>
+<section>
+  <div class="np" id="np" hidden>
+    <img id="npImg" alt="">
+    <div><div class="a" id="npA"></div><div class="b" id="npB"></div></div>
+    <div class="ic mono" id="npS"></div>
+  </div>
+  <div class="log mono" id="log">&nbsp;</div>
+</section>
+<footer class="bottom">
+  <form class="type" id="typeForm" autocomplete="off">
+    <input id="typeIn" placeholder="Scrivi un comando…" enterkeyhint="send" aria-label="Comando scritto">
+  </form>
+  <button class="arm" id="arm" aria-pressed="false" aria-label="Accendi o spegni il microfono"><span id="armTxt">ACCENDI</span></button>
+</footer>
+</div>
+
+<style>
+.sheet{position:fixed;inset:0;z-index:10;background:rgba(2,5,7,.7);display:none;align-items:flex-end;justify-content:center}
+.sheet.show{display:flex}
+.panel{width:min(640px,100%);max-height:92dvh;overflow-y:auto;background:#0b1419;border:1px solid var(--line);border-radius:16px 16px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+.panel h2{font:700 22px/1.1 "Inter Tight",sans-serif;margin:0 0 4px}
+.panel p.k{color:var(--dim);font-size:13px;margin:0 0 14px}
+.f{display:block;margin:12px 0}
+.f span{display:block;font-size:12px;color:var(--dim);margin-bottom:5px}
+.f input,.f select{width:100%;height:44px;border-radius:10px;border:1px solid var(--line);background:#071015;padding:0 12px;font-size:16px}
+.f small{display:block;color:var(--dim);font-size:12px;margin-top:5px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.btn{height:44px;padding:0 16px;border-radius:10px;border:1px solid #2c4652;background:#11222b;cursor:pointer}
+.btn.pri{background:var(--ph);color:#04161c;border-color:var(--ph);font-weight:600}
+.uri{display:flex;gap:6px;align-items:center}
+.uri code{flex:1;font:12px "IBM Plex Mono",monospace;background:#071015;border:1px solid var(--line);border-radius:8px;padding:10px;overflow-wrap:anywhere}
+.ok{color:var(--ok)}.bad{color:var(--red)}
+</style>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="setT">
+  <div class="panel">
+    <h2 id="setT">Impostazioni</h2>
+    <p class="k">Tutto resta salvato solo su questo browser.</p>
+
+    <div class="f"><span>1 · Indirizzo da incollare in Spotify (Redirect URI)</span>
+      <div class="uri"><code id="redir"></code><button class="btn" id="copyRedir" type="button">Copia</button></div>
+    </div>
+    <label class="f"><span>2 · Spotify Client ID</span><input id="cid" autocapitalize="off" spellcheck="false"></label>
+    <div class="row"><button class="btn pri" id="login" type="button">Collega Spotify</button><button class="btn" id="logout" type="button">Scollega</button><span id="spState" class="mono" style="align-self:center;font-size:12px"></span></div>
+
+    <label class="f"><span>3 · Chiave API Gemini (da Google AI Studio)</span><input id="gkey" type="password" autocapitalize="off" spellcheck="false"></label>
+    <label class="f"><span>Modello Live</span><input id="gmodel" autocapitalize="off" spellcheck="false">
+      <small>Se non si connette, prova gemini-3.1-flash-live-preview.</small></label>
+    <label class="f"><span>Parola di attivazione (vuota = ascolta tutto)</span><input id="wake" autocapitalize="off" spellcheck="false">
+      <small>Con la musica accesa sullo stesso telefono è meglio averla, così le canzoni non diventano comandi.</small></label>
+    <div class="row"><button class="btn pri" id="saveSet" type="button">Salva</button><button class="btn" id="closeSet" type="button">Chiudi</button></div>
+  </div>
+</div>
+
+<script>
+{
+/* ---------- storage ---------- */
+const mem = {};
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('lente.'+k); return v===null ? (k in mem ? mem[k] : d) : JSON.parse(v); }catch(e){ return k in mem ? mem[k] : d; } },
+  set(k, v){ mem[k] = v; try{ localStorage.setItem('lente.'+k, JSON.stringify(v)); }catch(e){} },
+  del(k){ delete mem[k]; try{ localStorage.removeItem('lente.'+k); }catch(e){} }
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '';
+
+const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
+const SCOPES = 'user-library-read user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private';
+const cfg = () => ({
+  cid: store.get('cid',''), gkey: store.get('gkey',''),
+  model: store.get('model','gemini-3.8-live'), wake: store.get('wake','computer')
+});
+
+/* ---------- UI helpers ---------- */
+let capTimer;
+function caption(text, err){
+  const c = $('caption'); c.textContent = text; c.className = 'caption show' + (err ? ' err' : '');
+  clearTimeout(capTimer); capTimer = setTimeout(() => c.className = 'caption', err ? 7000 : 9000);
+}
+function setStatus(t, mode){ $('status').textContent = t; $('lamp').className = 'lamp' + (mode ? ' '+mode : ''); }
+function logLine(html){ $('log').innerHTML = html; }
+function speak(text){
+  try{ const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; u.rate = 1.05; speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){}
+}
+function fail(msg){ caption(msg, true); speak(msg); logLine('<b>✕</b> ' + esc(msg)); }
+
+/* ---------- Spotify auth (PKCE) ---------- */
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function randStr(n){ const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, x => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[x % 62]).join(''); }
+async function login(){
+  const {cid} = cfg();
+  if(!cid){ fail('Manca il Client ID di Spotify.'); return; }
+  const verifier = randStr(64), state = randStr(16);
+  store.set('pkce', {verifier, state});
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  const q = new URLSearchParams({response_type:'code', client_id:cid, scope:SCOPES, code_challenge_method:'S256', code_challenge:challenge, redirect_uri:REDIRECT, state});
+  location.href = 'https://accounts.spotify.com/authorize?' + q;
+}
+async function tokenReq(params){
+  const r = await fetch('https://accounts.spotify.com/api/token', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:new URLSearchParams(params)});
+  const d = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(d.error_description || d.error || ('Token HTTP ' + r.status));
+  const old = store.get('tok', {});
+  const tok = {access:d.access_token, refresh:d.refresh_token || old.refresh, exp:Date.now() + (d.expires_in - 60) * 1000};
+  store.set('tok', tok); return tok;
+}
+async function handleRedirect(){
+  const p = new URLSearchParams(location.search);
+  if(!p.has('code') && !p.has('error')) return;
+  history.replaceState(null, '', REDIRECT);
+  if(p.has('error')){ fail('Spotify ha rifiutato il collegamento: ' + p.get('error')); return; }
+  const pk = store.get('pkce', null);
+  if(!pk || pk.state !== p.get('state')){ fail('Collegamento aperto in un’altra finestra: riprova da qui.'); return; }
+  try{
+    await tokenReq({grant_type:'authorization_code', code:p.get('code'), redirect_uri:REDIRECT, client_id:cfg().cid, code_verifier:pk.verifier});
+    store.del('pkce'); caption('Spotify collegato.');
+  }catch(e){ fail('Collegamento non riuscito: ' + e.message); }
+}
+async function accessToken(){
+  let tok = store.get('tok', null);
+  if(!tok || !tok.refresh) throw Object.assign(new Error('Spotify non è collegato.'), {code:'auth'});
+  if(Date.now() > tok.exp) tok = await tokenReq({grant_type:'refresh_token', refresh_token:tok.refresh, client_id:cfg().cid});
+  return tok.access;
+}
+async function sp(path, {method='GET', body, query, retry=true} = {}){
+  const url = 'https://api.spotify.com/v1' + path + (query ? '?' + new URLSearchParams(query) : '');
+  const r = await fetch(url, {method, headers:{Authorization:'Bearer ' + await accessToken(), ...(body ? {'Content-Type':'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
+  if(r.status === 401 && retry){ const t = store.get('tok', {}); t.exp = 0; store.set('tok', t); return sp(path, {method, body, query, retry:false}); }
+  if(r.status === 204 || r.status === 202) return null;
+  const txt = await r.text(); let d = null; try{ d = txt ? JSON.parse(txt) : null; }catch(e){}
+  if(!r.ok){ const e = new Error(d?.error?.message || ('Spotify HTTP ' + r.status)); e.status = r.status; e.reason = d?.error?.reason; throw e; }
+  return d;
+}
+
+/* ---------- screen model ---------- */
+let screen = {kind:'none', title:'', items:[]};
+let zoomed = null; // {item, tracks:[{n,name,uri,dur}]}
+const pic = imgs => safeImg((imgs || []).slice().sort((a,b) => (a.width||0) - (b.width||0)).find(i => (i.width||640) >= 200)?.url || imgs?.[0]?.url);
+const mapAlbum = a => ({type:'album', id:a.id, uri:a.uri, name:a.name, sub:(a.artists||[]).map(x => x.name).join(', '), img:pic(a.images)});
+const mapArtist = a => ({type:'artist', id:a.id, uri:a.uri, name:a.name, sub:'Artista', img:pic(a.images)});
+const mapPl = p => ({type:'playlist', id:p.id, uri:p.uri, name:p.name, sub:p.owner?.display_name ? 'di ' + p.owner.display_name : 'Playlist', img:pic(p.images)});
+const mapTrack = t => ({type:'track', id:t.id, uri:t.uri, name:t.name, sub:(t.artists||[]).map(x => x.name).join(', '), img:pic(t.album?.images), album:t.album?.uri});
+
+function show(kind, title, items){
+  screen = {kind, title, items:items.map((it, i) => ({...it, n:i+1}))}; zoomed = null; render();
+  return {schermo:title, elementi:screen.items.map(it => `${it.n}. ${it.name}${it.sub ? ' — ' + it.sub : ''}`)};
+}
+function render(){
+  const v = $('view');
+  $('hudL').textContent = zoomed ? 'ZOOM · N ' + String(zoomed.item.n).padStart(2,'0') : (screen.title || 'LENTE').toUpperCase();
+  $('hudR').textContent = zoomed ? '' : (screen.items.length ? screen.items.length + ' ELEMENTI' : '');
+  if(zoomed){
+    const it = zoomed.item;
+    v.innerHTML = `<div class="zoom"><div class="zhead"><div class="zimg">${it.img ? `<img src="${esc(it.img)}" alt="">` : ''}</div>
+      <div><div class="ztitle">${esc(it.name)}</div><div class="zsub">${esc(it.sub)}</div></div></div>
+      <ol class="tracks">${zoomed.tracks.map(t => `<li data-t="${t.n}"><span>${String(t.n).padStart(2,'0')}</span><span>${esc(t.name)}</span><span class="d">${esc(t.dur)}</span></li>`).join('')}</ol></div>`;
+    v.scrollTop = 0; return;
+  }
+  if(!screen.items.length){
+    v.innerHTML = `<div class="empty"><div><h1>Parla. Lo schermo esegue.</h1>
+      <p class="ex">«${esc(cfg().wake || 'computer')}, mostrami i miei album»</p><p class="ex">«ingrandisci il 4» · «suona il primo» · «stop»</p>
+      <p style="margin-top:14px">Apri le impostazioni ⚙ per collegare Spotify e Gemini.</p></div></div>`;
+    return;
+  }
+  v.innerHTML = `<div class="grid">${screen.items.map(it => `<div class="cell" data-n="${it.n}"><div class="img">${it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy">` : ''}<span class="n">${it.n}</span></div><div class="t">${esc(it.name)}</div><div class="s">${esc(it.sub)}</div></div>`).join('')}</div>`;
+}
+function itemAt(n){
+  const it = screen.items[Math.round(n) - 1];
+  if(!it) throw new Error(`Non c’è il numero ${n} sullo schermo.`);
+  return it;
+}
+const fmt = ms => { const s = Math.round((ms||0)/1000); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
+
+/* ---------- actions (called by the model) ---------- */
+async function playBody(body){
+  try{ await sp('/me/player/play', {method:'PUT', body}); }
+  catch(e){
+    if(e.status !== 404) throw e;
+    const d = await sp('/me/player/devices');
+    const dev = (d?.devices || []).find(x => !x.is_restricted);
+    if(!dev) throw new Error('Nessun dispositivo Spotify attivo: apri l’app Spotify e riprova.');
+    await sp('/me/player/play', {method:'PUT', query:{device_id:dev.id}, body});
+  }
+  setTimeout(pollNow, 900);
+}
+async function playItem(it, track){
+  if(it.type === 'track') return playBody({uris:[it.uri]});
+  const body = {context_uri:it.uri};
+  if(track && it.type !== 'artist') body.offset = {position:Math.max(0, Math.round(track) - 1)};
+  return playBody(body);
+}
+async function zoomInto(it){
+  let tracks = [];
+  try{
+    if(it.type === 'album'){ const a = await sp('/albums/' + it.id); tracks = (a?.tracks?.items || []).map(t => ({name:t.name, uri:t.uri, dur:fmt(t.duration_ms)})); }
+    else if(it.type === 'playlist'){ const p = await sp('/playlists/' + it.id + '/items', {query:{limit:30}}); tracks = (p?.items || []).map(x => x.item || x.track).filter(Boolean).map(t => ({name:t.name, uri:t.uri, dur:fmt(t.duration_ms)})); }
+    else if(it.type === 'artist'){ const s = await sp('/search', {query:{q:'artist:"' + it.name + '"', type:'track', limit:10}}); tracks = (s?.tracks?.items || []).map(t => ({name:t.name, uri:t.uri, dur:fmt(t.duration_ms)})); }
+  }catch(e){ /* show cover anyway */ }
+  zoomed = {item:it, tracks:tracks.map((t, i) => ({...t, n:i+1}))};
+  document.querySelectorAll('.cell').forEach(c => c.classList.remove('hot'));
+  render();
+  return {ingrandito:it.name, tracce:zoomed.tracks.map(t => `${t.n}. ${t.name}`)};
+}
+
+const ACTIONS = {
+  async mostra_album_salvati(){ const d = await sp('/me/albums', {query:{limit:50}}); return show('albums', 'Album salvati', (d?.items || []).map(x => mapAlbum(x.album))); },
+  async mostra_album_preferiti({periodo='medium_term'} = {}){
+    const d = await sp('/me/top/tracks', {query:{limit:50, time_range:periodo}});
+    const score = new Map();
+    (d?.items || []).forEach((t, i) => { if(!t.album) return; const k = t.album.id; const s = score.get(k) || {a:t.album, s:0}; s.s += 50 - i; score.set(k, s); });
+    const list = [...score.values()].sort((a,b) => b.s - a.s).slice(0, 30).map(x => mapAlbum(x.a));
+    return show('albums', 'Album più ascoltati', list);
+  },
+  async mostra_artisti_preferiti({periodo='medium_term'} = {}){ const d = await sp('/me/top/artists', {query:{limit:30, time_range:periodo}}); return show('artists', 'Artisti più ascoltati', (d?.items || []).map(mapArtist)); },
+  async mostra_brani_preferiti({periodo='short_term'} = {}){ const d = await sp('/me/top/tracks', {query:{limit:30, time_range:periodo}}); return show('tracks', 'Brani più ascoltati', (d?.items || []).map(mapTrack)); },
+  async mostra_ascoltati_di_recente(){ const d = await sp('/me/player/recently-played', {query:{limit:30}}); return show('tracks', 'Ascoltati di recente', (d?.items || []).map(x => mapTrack(x.track))); },
+  async mostra_playlist(){ const d = await sp('/me/playlists', {query:{limit:50}}); return show('playlists', 'Le tue playlist', (d?.items || []).filter(Boolean).map(mapPl)); },
+  async cerca({testo, tipo='album'}){
+    const t = ['album','artist','playlist','track'].includes(tipo) ? tipo : 'album';
+    const d = await sp('/search', {query:{q:testo, type:t, limit:10}});
+    const map = {album:[d?.albums, mapAlbum], artist:[d?.artists, mapArtist], playlist:[d?.playlists, mapPl], track:[d?.tracks, mapTrack]}[t];
+    return show(t + 's', 'Ricerca: ' + testo, (map[0]?.items || []).filter(Boolean).map(map[1]));
+  },
+  async ingrandisci({numero}){ return zoomInto(itemAt(numero)); },
+  async torna_alla_griglia(){ zoomed = null; render(); return {ok:true}; },
+  async suona({numero, traccia}){
+    if(zoomed && !traccia){
+      const t = zoomed.tracks[Math.round(numero) - 1];
+      if(!t) throw new Error(`Non c’è la traccia ${numero}.`);
+      if(zoomed.item.type === 'artist') await playBody({uris:[t.uri]}); else await playItem(zoomed.item, numero);
+      return {suona:t.name};
+    }
+    const it = itemAt(numero); await playItem(it, traccia);
+    document.querySelectorAll('.cell').forEach(c => c.classList.toggle('hot', +c.dataset.n === it.n));
+    return {suona:it.name};
+  },
+  async cerca_e_suona({testo, tipo='album'}){
+    const t = ['album','artist','playlist','track'].includes(tipo) ? tipo : 'album';
+    const d = await sp('/search', {query:{q:testo, type:t, limit:5}});
+    const raw = (d?.[t + 's']?.items || []).filter(Boolean)[0];
+    if(!raw) throw new Error('Non ho trovato «' + testo + '».');
+    const it = {album:mapAlbum, artist:mapArtist, playlist:mapPl, track:mapTrack}[t](raw);
+    await playItem(it); return {suona:it.name + (it.sub ? ' — ' + it.sub : '')};
+  },
+  async metti_in_coda({numero}){
+    const it = zoomed ? zoomed.tracks[Math.round(numero) - 1] : itemAt(numero);
+    if(!it || !String(it.uri).startsWith('spotify:track:')) throw new Error('Posso mettere in coda solo un brano.');
+    await sp('/me/player/queue', {method:'POST', query:{uri:it.uri}}); return {in_coda:it.name};
+  },
+  async pausa(){ await sp('/me/player/pause', {method:'PUT'}); setTimeout(pollNow, 600); return {ok:true}; },
+  async riprendi(){ await playBody(undefined); return {ok:true}; },
+  async successivo(){ await sp('/me/player/next', {method:'POST'}); setTimeout(pollNow, 900); return {ok:true}; },
+  async precedente(){ await sp('/me/player/previous', {method:'POST'}); setTimeout(pollNow, 900); return {ok:true}; },
+  async volume({percentuale}){ await sp('/me/player/volume', {method:'PUT', query:{volume_percent:Math.max(0, Math.min(100, Math.round(percentuale)))}}); return {ok:true}; },
+  async casuale({attivo}){ await sp('/me/player/shuffle', {method:'PUT', query:{state:!!attivo}}); return {ok:true}; },
+  async ripeti({modalita='off'}){ await sp('/me/player/repeat', {method:'PUT', query:{state:['track','context','off'].includes(modalita) ? modalita : 'off'}}); return {ok:true}; },
+  async cosa_suona(){
+    const d = await sp('/me/player/currently-playing');
+    if(!d?.item) throw new Error('In questo momento non sta suonando niente.');
+    const it = mapTrack(d.item); it.n = 1;
+    zoomed = {item:it, tracks:[]}; render();
+    return {brano:it.name, artisti:it.sub, album:d.item.album?.name};
+  },
+  async mostra_testo({testo}){ caption(String(testo).slice(0, 400)); return {ok:true}; },
+  async non_posso({motivo}){ fail(String(motivo || 'Non posso farlo.').slice(0, 200)); return {ok:true}; }
+};
+
+const S = (props, req) => ({type:'object', properties:props, ...(req ? {required:req} : {})});
+const PERIODO = {type:'string', enum:['short_term','medium_term','long_term'], description:'short_term = ultime 4 settimane, medium_term = 6 mesi, long_term = anni'};
+const TOOLS = [
+  {name:'mostra_album_salvati', description:'Mostra a schermo gli album salvati nella libreria (i "miei album").'},
+  {name:'mostra_album_preferiti', description:'Mostra gli album più ascoltati, ricavati dai brani più ascoltati.', parameters:S({periodo:PERIODO})},
+  {name:'mostra_artisti_preferiti', description:'Mostra gli artisti più ascoltati.', parameters:S({periodo:PERIODO})},
+  {name:'mostra_brani_preferiti', description:'Mostra i brani più ascoltati.', parameters:S({periodo:PERIODO})},
+  {name:'mostra_ascoltati_di_recente', description:'Mostra i brani ascoltati di recente.'},
+  {name:'mostra_playlist', description:'Mostra le playlist dell’utente.'},
+  {name:'cerca', description:'Cerca su Spotify e mostra fino a 10 risultati numerati.', parameters:S({testo:{type:'string'}, tipo:{type:'string', enum:['album','artist','playlist','track']}}, ['testo'])},
+  {name:'ingrandisci', description:'Ingrandisce l’elemento numero N dello schermo e ne mostra le tracce.', parameters:S({numero:{type:'integer'}}, ['numero'])},
+  {name:'torna_alla_griglia', description:'Esce dall’ingrandimento e torna alla griglia.'},
+  {name:'suona', description:'Suona l’elemento numero N dello schermo. Se è aperto un ingrandimento, N è il numero della traccia. "traccia" sceglie la traccia dentro un album o una playlist della griglia.', parameters:S({numero:{type:'integer'}, traccia:{type:'integer'}}, ['numero'])},
+  {name:'cerca_e_suona', description:'Cerca e suona subito il primo risultato. Per brani usa tipo track, per un mood o genere usa playlist.', parameters:S({testo:{type:'string'}, tipo:{type:'string', enum:['album','artist','playlist','track']}}, ['testo'])},
+  {name:'metti_in_coda', description:'Mette in coda il brano numero N (dalla griglia di brani o dalle tracce ingrandite).', parameters:S({numero:{type:'integer'}}, ['numero'])},
+  {name:'pausa', description:'Mette in pausa (stop, ferma, basta).'},
+  {name:'riprendi', description:'Riprende la riproduzione.'},
+  {name:'successivo', description:'Brano successivo.'},
+  {name:'precedente', description:'Brano precedente.'},
+  {name:'volume', description:'Imposta il volume 0-100. "Alza" = +20, "abbassa" = -20 rispetto al valore noto, altrimenti 60/30.', parameters:S({percentuale:{type:'integer'}}, ['percentuale'])},
+  {name:'casuale', description:'Attiva o disattiva la riproduzione casuale.', parameters:S({attivo:{type:'boolean'}}, ['attivo'])},
+  {name:'ripeti', description:'Modalità ripetizione.', parameters:S({modalita:{type:'string', enum:['track','context','off']}}, ['modalita'])},
+  {name:'cosa_suona', description:'Mostra in grande il brano in riproduzione (anche per "cos’è questa canzone").'},
+  {name:'mostra_testo', description:'Mostra a schermo una risposta breve (massimo due frasi) per domande che non sono azioni.', parameters:S({testo:{type:'string'}}, ['testo'])},
+  {name:'non_posso', description:'Da usare quando la richiesta non si può eseguire. L’unico caso in cui l’utente sente una voce.', parameters:S({motivo:{type:'string'}}, ['motivo'])}
+];
+
+function systemText(){
+  const w = (cfg().wake || '').trim();
+  const scr = zoomed ? `Ingrandito: ${zoomed.item.name}. Tracce: ${zoomed.tracks.map(t => t.n + '. ' + t.name).join('; ')}`
+    : screen.items.length ? `${screen.title}: ${screen.items.map(it => it.n + '. ' + it.name).join('; ')}` : 'vuoto';
+  return [
+    'Sei il motore di una console musicale comandata a voce, in stile macchina da analisi immagini anni Ottanta. L’utente parla italiano.',
+    'Regola principale: non parlare e non conversare. Esegui ogni richiesta SOLO chiamando gli strumenti, subito, senza chiedere conferme. Dopo l’azione resta in silenzio.',
+    w ? `Considera solo le frasi che iniziano con la parola di attivazione «${w}» (o una sua storpiatura evidente). Ignora tutto il resto: testi delle canzoni, TV, altre persone. Senza parola di attivazione non fare nulla.` : 'Ignora parole che sono chiaramente testi di canzoni o rumore di fondo.',
+    'Gli elementi a schermo sono numerati: "il terzo", "numero 3", "3", "l’ultimo" si riferiscono a quei numeri. Puoi concatenare più strumenti (es. mostra i preferiti, poi suona il primo).',
+    'Per richieste insolite o vaghe ("qualcosa per cucinare", "l’album con la copertina rossa", "la colonna sonora di quel film di fantascienza") usa la tua conoscenza e gli strumenti di ricerca per arrivare a un’azione concreta. Per domande che non sono azioni usa mostra_testo.',
+    'Se proprio non puoi eseguire, chiama non_posso con un motivo di poche parole.',
+    'Schermo attuale: ' + scr
+  ].join('\n');
+}
+
+/* ---------- Gemini Live ---------- */
+let ws = null, armed = false, ready = false, reconnectT = null;
+let actx = null, stream = null, proc = null, wakeLock = null;
+
+function connect(){
+  const {gkey, model} = cfg();
+  if(!gkey){ fail('Manca la chiave API di Gemini.'); disarm(); return; }
+  setStatus('Connessione…', 'wait');
+  ready = false;
+  ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + encodeURIComponent(gkey));
+  ws.onopen = () => ws.send(JSON.stringify({setup:{
+    model:'models/' + model,
+    generationConfig:{responseModalities:['AUDIO']},
+    systemInstruction:{parts:[{text:systemText()}]},
+    tools:[{functionDeclarations:TOOLS}],
+    inputAudioTranscription:{}
+  }}));
+  ws.onmessage = async ev => {
+    let msg; try{ msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); }catch(e){ return; }
+    if(msg.setupComplete){ ready = true; setStatus('In ascolto' + (cfg().wake ? ' · «' + cfg().wake + '»' : ''), 'on'); }
+    const said = msg.serverContent?.inputTranscription?.text;
+    if(said) heard(said);
+    if(msg.serverContent?.turnComplete) heardDone();
+    if(msg.toolCall?.functionCalls) runTools(msg.toolCall.functionCalls);
+    if(msg.goAway) setStatus('Rinnovo sessione…', 'wait');
+  };
+  ws.onerror = () => {};
+  ws.onclose = ev => {
+    ready = false; ws = null;
+    if(!armed) return;
+    if(ev.code === 1008 || ev.code === 1007 || /key|model|not found|permission|quota/i.test(ev.reason || '')){
+      fail('Gemini ha chiuso la connessione: ' + (ev.reason || 'codice ' + ev.code)); disarm(); return;
+    }
+    setStatus('Riconnessione…', 'wait');
+    clearTimeout(reconnectT); reconnectT = setTimeout(() => armed && connect(), 1200);
+  };
+}
+let heardBuf = '';
+function heard(t){ heardBuf += t; logLine('<b>›</b> ' + esc(heardBuf.trim())); }
+function heardDone(){ heardBuf = ''; }
+
+async function runTools(calls){
+  const responses = [];
+  for(const c of calls){
+    const fn = ACTIONS[c.name];
+    let response;
+    try{
+      if(!fn) throw new Error('Strumento sconosciuto');
+      response = {risultato: await fn(c.args || {})};
+      if(c.name !== 'non_posso' && c.name !== 'mostra_testo') logLine('<b>✓</b> ' + esc(c.name.replace(/_/g, ' ')) + (c.args && Object.keys(c.args).length ? ' ' + esc(Object.values(c.args).join(' · ')) : ''));
+    }catch(e){
+      const m = e.code === 'auth' ? 'Spotify non è collegato: apri le impostazioni.' : e.message;
+      fail(m); response = {errore:m, nota:'Errore già comunicato all’utente: non ripeterlo.'};
+    }
+    responses.push({id:c.id, name:c.name, response});
+  }
+  if(ws && ws.readyState === 1) ws.send(JSON.stringify({toolResponse:{functionResponses:responses}}));
+}
+
+/* ---------- microphone ---------- */
+function toB64(i16){
+  const u8 = new Uint8Array(i16.buffer); let s = '';
+  for(let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function downsample(buf, rate){
+  const ratio = rate / 16000, len = Math.floor(buf.length / ratio), out = new Int16Array(len);
+  for(let i = 0; i < len; i++){
+    const a = Math.floor(i * ratio), b = Math.min(buf.length, Math.floor((i + 1) * ratio));
+    let sum = 0; for(let j = a; j < b; j++) sum += buf[j];
+    const v = Math.max(-1, Math.min(1, sum / Math.max(1, b - a)));
+    out[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+  }
+  return out;
+}
+async function startMic(){
+  stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1}});
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  await actx.resume();
+  const src = actx.createMediaStreamSource(stream);
+  proc = actx.createScriptProcessor(4096, 1, 1);
+  const mute = actx.createGain(); mute.gain.value = 0;
+  proc.onaudioprocess = e => {
+    const x = e.inputBuffer.getChannelData(0);
+    let rms = 0; for(let i = 0; i < x.length; i += 8) rms += x[i] * x[i];
+    $('lvl').style.width = Math.min(100, Math.sqrt(rms / (x.length / 8)) * 400) + '%';
+    if(ws && ready && ws.readyState === 1)
+      ws.send(JSON.stringify({realtimeInput:{audio:{data:toB64(downsample(x, actx.sampleRate)), mimeType:'audio/pcm;rate=16000'}}}));
+  };
+  src.connect(proc); proc.connect(mute); mute.connect(actx.destination);
+}
+function stopMic(){
+  try{ proc && proc.disconnect(); }catch(e){}
+  try{ stream && stream.getTracks().forEach(t => t.stop()); }catch(e){}
+  try{ actx && actx.close(); }catch(e){}
+  proc = stream = actx = null; $('lvl').style.width = '0';
+}
+async function keepAwake(){ try{ if('wakeLock' in navigator && armed) wakeLock = await navigator.wakeLock.request('screen'); }catch(e){} }
+
+async function arm(){
+  if(armed) return;
+  try{ speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(' '), {volume:0})); }catch(e){}
+  armed = true; $('arm').classList.add('on'); $('arm').setAttribute('aria-pressed', 'true'); $('armTxt').textContent = 'LIVE';
+  try{ await startMic(); }
+  catch(e){ fail('Non ho accesso al microfono.'); disarm(); return; }
+  keepAwake(); connect();
+}
+function disarm(){
+  armed = false; clearTimeout(reconnectT);
+  $('arm').classList.remove('on'); $('arm').setAttribute('aria-pressed', 'false'); $('armTxt').textContent = 'ACCENDI';
+  stopMic(); try{ ws && ws.close(); }catch(e){} ws = null; ready = false;
+  try{ wakeLock && wakeLock.release(); }catch(e){} wakeLock = null;
+  setStatus('Spento');
+}
+
+/* ---------- now playing ---------- */
+async function pollNow(){
+  if(!store.get('tok', null) || document.hidden) return;
+  try{
+    const d = await sp('/me/player/currently-playing');
+    if(!d?.item){ $('np').hidden = true; return; }
+    $('np').hidden = false;
+    const im = pic(d.item.album?.images);
+    if(im) $('npImg').src = im; else $('npImg').removeAttribute('src');
+    $('npA').textContent = d.item.name;
+    $('npB').textContent = (d.item.artists || []).map(a => a.name).join(', ');
+    $('npS').textContent = d.is_playing ? '▶' : 'II';
+  }catch(e){}
+}
+
+/* ---------- settings ---------- */
+function openSet(){
+  const c = cfg();
+  $('redir').textContent = REDIRECT; $('cid').value = c.cid; $('gkey').value = c.gkey; $('gmodel').value = c.model; $('wake').value = c.wake;
+  $('spState').innerHTML = store.get('tok', null) ? '<span class="ok">collegato</span>' : '<span class="bad">non collegato</span>';
+  $('sheet').classList.add('show');
+}
+function saveSet(){
+  store.set('cid', $('cid').value.trim()); store.set('gkey', $('gkey').value.trim());
+  store.set('model', $('gmodel').value.trim() || 'gemini-3.8-live'); store.set('wake', $('wake').value.trim());
+}
+
+/* ---------- events ---------- */
+$('gear').addEventListener('click', openSet);
+$('closeSet').addEventListener('click', () => $('sheet').classList.remove('show'));
+$('sheet').addEventListener('click', e => { if(e.target === $('sheet')) $('sheet').classList.remove('show'); });
+$('saveSet').addEventListener('click', () => { saveSet(); $('sheet').classList.remove('show'); render(); if(armed){ disarm(); arm(); } });
+$('login').addEventListener('click', () => { saveSet(); login(); });
+$('logout').addEventListener('click', () => { store.del('tok'); openSet(); });
+$('copyRedir').addEventListener('click', async () => { try{ await navigator.clipboard.writeText(REDIRECT); $('copyRedir').textContent = 'Copiato'; }catch(e){ $('copyRedir').textContent = 'Seleziona e copia'; } });
+$('arm').addEventListener('click', () => armed ? disarm() : arm());
+$('typeForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const t = $('typeIn').value.trim(); if(!t) return;
+  $('typeIn').value = ''; logLine('<b>›</b> ' + esc(t));
+  const w = (cfg().wake || '').trim();
+  const text = w && !t.toLowerCase().startsWith(w.toLowerCase()) ? w + ', ' + t : t;
+  if(ws && ready && ws.readyState === 1) ws.send(JSON.stringify({realtimeInput:{text}}));
+  else fail('Accendi prima il microfono: il comando passa da Gemini.');
+});
+$('view').addEventListener('click', async e => {
+  const cell = e.target.closest('.cell'), li = e.target.closest('li[data-t]');
+  try{
+    if(cell) await zoomInto(itemAt(+cell.dataset.n));
+    else if(li) await ACTIONS.suona({numero:+li.dataset.t});
+  }catch(err){ fail(err.message); }
+});
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ keepAwake(); pollNow(); } });
+setInterval(pollNow, 6000);
+
+render();
+handleRedirect().then(pollNow);
+if(!cfg().cid || !cfg().gkey) setTimeout(openSet, 400);
+}
+</script>
+</body>
+</html>
