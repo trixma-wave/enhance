@@ -45,6 +45,7 @@ button,input,select{font:inherit;color:inherit}
   <span class="lamp" id="lamp"></span>
   <span class="st" id="status">Spento</span>
   <span class="meter" aria-hidden="true"><i id="lvl"></i></span>
+  <button class="iconbtn" id="reload" aria-label="Ricarica la pagina"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
   <button class="iconbtn" id="gear" aria-label="Impostazioni">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
   </button>
@@ -195,7 +196,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read';
-const VERSION = 'v17 · 10 dic 17:00';
+const VERSION = 'v18 · 10 dic 17:02';
 const cfg = () => ({
   cid: store.get('cid','') || '8caba5ea5a5b470f86e5db9d27aa250f', gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -341,6 +342,7 @@ async function tokenReq(params){
 }
 async function handleRedirect(){
   const p = new URLSearchParams(location.search);
+  if(p.has('r') && !p.has('code') && !p.has('error')){ history.replaceState(null, '', REDIRECT); return; }
   if(!p.has('code') && !p.has('error')) return;
   history.replaceState(null, '', REDIRECT);
   if(p.has('error')){ fail('Spotify ha rifiutato il collegamento: ' + p.get('error')); return; }
@@ -792,6 +794,10 @@ function saveSet(){
 
 /* ---------- events ---------- */
 $('gear').addEventListener('click', openSet);
+$('reload').addEventListener('click', () => {
+  try{ store.set('journal', J); store.set('jseq', jSeq); }catch(e){}
+  location.replace(REDIRECT + '?r=' + Date.now());
+});
 $('closeSet').addEventListener('click', () => $('sheet').classList.remove('show'));
 $('sheet').addEventListener('click', e => { if(e.target === $('sheet')) $('sheet').classList.remove('show'); });
 $('saveSet').addEventListener('click', () => { saveSet(); $('sheet').classList.remove('show'); render(); if(armed){ disarm(); arm(); } });
