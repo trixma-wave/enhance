@@ -54,10 +54,12 @@ button,input,select{font:inherit;color:inherit}
 .screen::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px);mix-blend-mode:screen}
 .hud{position:absolute;left:12px;right:12px;top:10px;display:flex;justify-content:space-between;font-size:11px;color:var(--dim);z-index:2;pointer-events:none}
 .hud b{color:var(--ph);font-weight:500}
-.view{position:absolute;inset:34px 0 0;overflow-y:auto;padding:4px 12px 16px;scrollbar-width:none}
-.view::-webkit-scrollbar{display:none}
-.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-@media(min-width:620px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.view{position:absolute;inset:34px 0 28px;overflow:hidden;padding:4px 12px 0;touch-action:none}
+.grid{display:grid;column-gap:10px;row-gap:10px;height:100%;align-content:space-evenly}
+.cut{animation:cut .3s steps(6,end)}
+@keyframes cut{from{clip-path:inset(0 0 100% 0);opacity:.6}to{clip-path:inset(0 0 0 0);opacity:1}}
+.sub{position:absolute;left:12px;right:12px;bottom:7px;z-index:2;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.sub b{color:var(--ph);font-weight:500}
 .cell{position:relative;cursor:pointer}
 .cell .img{position:relative;aspect-ratio:1;border-radius:6px;overflow:hidden;background:#0d1a20;border:1px solid #16252d}
 .cell img{width:100%;height:100%;object-fit:cover;filter:grayscale(1) contrast(1.15) brightness(.9) sepia(.25) hue-rotate(160deg);transition:filter .3s}
@@ -71,7 +73,7 @@ button,input,select{font:inherit;color:inherit}
 .empty .ex{font-family:"IBM Plex Mono",monospace;color:var(--ph);font-size:13px}
 .zoom{animation:zin .45s cubic-bezier(.2,.8,.2,1)}
 @keyframes zin{from{transform:scale(.55);opacity:0;filter:blur(6px)}to{transform:none;opacity:1;filter:none}}
-.zhead{display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);gap:12px;align-items:end}
+.zhead{display:grid;grid-template-columns:minmax(0,min(46%,36dvh)) minmax(0,1fr);gap:12px;align-items:end}
 .zimg{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;border:1px solid #23404d}
 .zimg img{width:100%;height:100%;object-fit:cover}
 .zimg::before,.zimg::after{content:"";position:absolute;background:rgba(143,230,255,.55);z-index:1}
@@ -81,9 +83,10 @@ button,input,select{font:inherit;color:inherit}
 .tracks{list-style:none;margin:14px 0 0;padding:0;counter-reset:t}
 .tracks li{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;gap:8px;padding:8px 2px;border-top:1px solid #14232b;font-size:14px;cursor:pointer}
 .tracks li span:first-child{font-family:"IBM Plex Mono",monospace;color:var(--ph)}
+.tracks li span:nth-child(2){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tracks li .d{font-family:"IBM Plex Mono",monospace;color:var(--dim);font-size:12px}
 .tracks li.hot{color:var(--ok)}
-.caption{position:absolute;left:12px;right:12px;bottom:12px;z-index:3;background:rgba(5,10,13,.92);border:1px solid #23404d;border-radius:10px;padding:12px 14px;font-size:15px;display:none}
+.caption{position:absolute;left:12px;right:12px;bottom:34px;z-index:3;background:rgba(5,10,13,.92);border:1px solid #23404d;border-radius:10px;padding:12px 14px;font-size:15px;display:none}
 .caption.show{display:block;animation:zin .3s ease-out}
 .caption.err{border-color:var(--red)}
 </style>
@@ -91,38 +94,42 @@ button,input,select{font:inherit;color:inherit}
   <div class="hud mono"><span id="hudL">ENHANCE</span><span id="hudR"></span></div>
   <div class="view" id="view"></div>
   <div class="caption" id="caption" role="status" aria-live="polite"></div>
+  <div class="sub mono" id="log">&nbsp;</div>
 </main>
 
 <style>
-.np{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;margin:0 12px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#0a1217}
+.np{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:12px;background:#0a1217;min-height:56px}
 .np[hidden]{display:none}
-.np img{width:44px;height:44px;border-radius:5px;object-fit:cover;background:#0f1b21}
+.np img{width:40px;height:40px;border-radius:5px;object-fit:cover;background:#0f1b21}
 .np .a{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .np .b{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .np .ic{font-size:11px;color:var(--dim)}
-.log{margin:8px 14px 0;font-size:12.5px;color:var(--dim);min-height:1.5em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.log b{color:var(--ph);font-weight:500}
-.bottom{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px 12px}
-.type{display:flex;gap:6px}
+.npEmpty[hidden]{display:none}
+.npEmpty{display:flex;align-items:center;min-height:56px;padding:0 12px;border:1px dashed var(--line);border-radius:12px;color:var(--dim);font-size:12px}
+.bottom{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 12px 12px}
+.type{display:flex;gap:6px;padding:0 12px}
+.type[hidden]{display:none}
 .type input{flex:1;height:44px;border-radius:10px;border:1px solid var(--line);background:#0a1217;padding:0 12px;font-size:16px}
 .type input:focus{outline:2px solid var(--ph);outline-offset:1px}
-.arm{width:76px;height:76px;border-radius:50%;border:2px solid #2a3a43;background:radial-gradient(circle at 50% 40%,#1a2830,#0b1216);display:grid;place-items:center;cursor:pointer;position:relative}
+.kb{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:#0a1217;display:grid;place-items:center;cursor:pointer}
+.arm{width:64px;height:64px;border-radius:50%;border:2px solid #2a3a43;background:radial-gradient(circle at 50% 40%,#1a2830,#0b1216);display:grid;place-items:center;cursor:pointer;position:relative}
 .arm.on{border-color:var(--red);box-shadow:0 0 0 6px rgba(255,59,48,.12),0 0 24px rgba(255,59,48,.35)}
 .arm span{font:600 11px "IBM Plex Mono",monospace;letter-spacing:.04em}
 .arm.on span{color:var(--red)}
 </style>
-<section>
-  <div class="np" id="np" hidden>
-    <img id="npImg" alt="">
-    <div><div class="a" id="npA"></div><div class="b" id="npB"></div></div>
-    <div class="ic mono" id="npS"></div>
-  </div>
-  <div class="log mono" id="log">&nbsp;</div>
-</section>
+<form class="type" id="typeForm" autocomplete="off" hidden>
+  <input id="typeIn" placeholder="Scrivi un comando…" enterkeyhint="send" aria-label="Comando scritto">
+</form>
 <footer class="bottom">
-  <form class="type" id="typeForm" autocomplete="off">
-    <input id="typeIn" placeholder="Scrivi un comando…" enterkeyhint="send" aria-label="Comando scritto">
-  </form>
+  <div>
+    <div class="np" id="np" hidden>
+      <img id="npImg" alt="">
+      <div><div class="a" id="npA"></div><div class="b" id="npB"></div></div>
+      <div class="ic mono" id="npS"></div>
+    </div>
+    <div class="npEmpty mono" id="npEmpty">Niente in riproduzione</div>
+  </div>
+  <button class="kb" id="kb" type="button" aria-label="Scrivi un comando"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
   <button class="arm" id="arm" aria-pressed="false" aria-label="Accendi o spegni il microfono"><span id="armTxt">ACCENDI</span></button>
 </footer>
 </div>
@@ -184,11 +191,12 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '';
 
+if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private';
 const cfg = () => ({
   cid: store.get('cid','') || '8caba5ea5a5b470f86e5db9d27aa250f', gkey: store.get('gkey',''),
-  model: store.get('model','gemini-3.8-live'), wake: store.get('wake','computer')
+  model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
 });
 
 /* ---------- UI helpers ---------- */
@@ -202,7 +210,7 @@ function logLine(html){ $('log').innerHTML = html; }
 function speak(text){
   try{ const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; u.rate = 1.05; speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){}
 }
-function fail(msg){ caption(msg, true); speak(msg); logLine('<b>✕</b> ' + esc(msg)); journal('errore', {msg}); }
+function fail(msg){ caption(msg, true); speak(msg); logLine('<b>✕</b> ' + esc(msg)); const e = journal('errore', {msg}); if(typeof scheduleShot === 'function' && !armed) scheduleShot(e); }
 
 /* ---------- usage journal (local only) ---------- */
 const JMAX = 3000;
@@ -212,9 +220,11 @@ let jSeq = store.get('jseq', J.length ? (J.at(-1).id || J.length) : 0), jTimer;
 function journal(tipo, dati){
   const d = new Date(), pad = n => String(n).padStart(2,'0');
   const t = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  J.push({id:++jSeq, t, tipo, ...dati});
+  const e = {id:++jSeq, t, tipo, ...dati};
+  J.push(e);
   if(J.length > JMAX) J = J.slice(-JMAX);
   clearTimeout(jTimer); jTimer = setTimeout(() => { store.set('journal', J); store.set('jseq', jSeq); }, 400);
+  return e;
 }
 
 /* ---------- journal sync to a private GitHub repo ---------- */
@@ -249,6 +259,46 @@ async function syncJournal(){
     const d = new Date(); syncState = 'inviato alle ' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
   }catch(e){ syncState = 'invio non riuscito: ' + e.message; }
   finally{ syncing = false; if($('sheet').classList.contains('show')) renderJournal(); }
+}
+/* ---------- screenshots of what was on screen, uploaded next to the log ---------- */
+const ghOn = () => { const r = (store.get('ghRepo', '') || '').trim(); return !!(r && (store.get('ghTok', '') || '').trim() && /^[\w.-]+\/[\w.-]+$/.test(r)); };
+let h2cP = null; const shotQ = [];
+function loadH2C(){
+  return h2cP ||= new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'; sc.onload = () => ok(window.html2canvas); sc.onerror = () => { h2cP = null; ko(new Error('html2canvas')); }; document.head.appendChild(sc); });
+}
+function scheduleShot(entry){
+  if(!ghOn() || store.get('shots', true) === false) return;
+  entry.screenshot = `screens/${entry.t.slice(0, 10)}/${entry.id}.jpg`;
+  setTimeout(async () => {
+    try{
+      const h2c = await loadH2C();
+      const c = await h2c(document.querySelector('.app'), {useCORS:true, backgroundColor:'#06090c', scale:Math.min(1, 420 / innerWidth), logging:false});
+      shotQ.push({path:entry.screenshot, b64:c.toDataURL('image/jpeg', 0.62).split(',')[1]});
+      if(shotQ.length > 15) shotQ.shift();
+      pushShots();
+    }catch(e){ entry.screenshot_errore = String(e.message || e).slice(0, 80); }
+  }, 1100);
+}
+let shotBusy = false;
+async function pushShots(){
+  if(shotBusy || !shotQ.length || !ghOn()) return;
+  shotBusy = true;
+  const repo = store.get('ghRepo', '').trim(), H = {Authorization:'Bearer ' + store.get('ghTok', '').trim(), Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28', 'Content-Type':'application/json'};
+  try{
+    while(shotQ.length){
+      const s = shotQ[0];
+      const r = await fetch(`https://api.github.com/repos/${repo}/contents/${s.path}`, {method:'PUT', headers:H, body:JSON.stringify({message:'screenshot ' + s.path.split('/').pop(), content:s.b64})});
+      if(!r.ok && r.status !== 422) throw new Error('GitHub ' + r.status);
+      shotQ.shift();
+    }
+  }catch(e){ syncState = 'screenshot non inviati: ' + e.message; }
+  finally{ shotBusy = false; }
+}
+function screenState(){
+  const cap = $('caption').classList.contains('show') ? $('caption').textContent : '';
+  const base = zoomed ? {vista:'zoom', titolo:zoomed.item.name, tracce:zoomed.tracks.length, pagina_tracce:(zoomed.pg || 0) + 1}
+    : screen.items.length ? {vista:screen.kind, titolo:screen.title, pagina:pg + 1, visibili:$('hudR').textContent} : {vista:'vuota'};
+  return cap ? {...base, didascalia:cap} : base;
 }
 function journalText(){ return J.map(e => JSON.stringify(e)).join('\n'); }
 function renderJournal(){
@@ -316,29 +366,50 @@ const mapArtist = a => ({type:'artist', id:a.id, uri:a.uri, name:a.name, sub:'Ar
 const mapPl = p => ({type:'playlist', id:p.id, uri:p.uri, name:p.name, sub:p.owner?.display_name ? 'di ' + p.owner.display_name : 'Playlist', img:pic(p.images)});
 const mapTrack = t => ({type:'track', id:t.id, uri:t.uri, name:t.name, sub:(t.artists||[]).map(x => x.name).join(', '), img:pic(t.album?.images), album:t.album?.uri});
 
+let pg = 0;
+function pageSize(){
+  const v = $('view'), w = v.clientWidth - 24, h = v.clientHeight - 6;
+  const cols = v.clientWidth >= 600 ? 4 : 3, gap = 10, cw = (w - gap * (cols - 1)) / cols;
+  const rows = Math.max(1, Math.floor((h + gap) / (cw + 58 + gap)));
+  return {cols, n:cols * rows};
+}
+const navTo = (p, total, verso) => verso === 'indietro' ? p - 1 : verso === 'prima' ? 0 : verso === 'ultima' ? total - 1 : p + 1;
 function show(kind, title, items){
-  screen = {kind, title, items:items.map((it, i) => ({...it, n:i+1}))}; zoomed = null; render();
+  screen = {kind, title, items:items.map((it, i) => ({...it, n:i+1}))}; zoomed = null; pg = 0; render(true);
   return {schermo:title, elementi:screen.items.map(it => `${it.n}. ${it.name}${it.sub ? ' — ' + it.sub : ''}`)};
 }
-function render(){
+function cutIn(el){ el.classList.remove('cut'); void el.offsetWidth; el.classList.add('cut'); }
+function render(anim){
   const v = $('view');
   $('hudL').textContent = zoomed ? 'ZOOM · N ' + String(zoomed.item.n).padStart(2,'0') : (screen.title || 'ENHANCE').toUpperCase();
-  $('hudR').textContent = zoomed ? '' : (screen.items.length ? screen.items.length + ' ELEMENTI' : '');
+  $('hudR').textContent = '';
   if(zoomed){
-    const it = zoomed.item;
-    v.innerHTML = `<div class="zoom"><div class="zhead"><div class="zimg">${it.img ? `<img src="${esc(it.img)}" alt="">` : ''}</div>
-      <div><div class="ztitle">${esc(it.name)}</div><div class="zsub">${esc(it.sub)}</div></div></div>
-      <ol class="tracks">${zoomed.tracks.map(t => `<li data-t="${t.n}"><span>${String(t.n).padStart(2,'0')}</span><span>${esc(t.name)}</span><span class="d">${esc(t.dur)}</span></li>`).join('')}</ol></div>`;
-    v.scrollTop = 0; return;
+    const it = zoomed.item, fresh = !v.querySelector('.zhead') || anim === 'zoom';
+    v.innerHTML = `<div class="${fresh ? 'zoom' : ''}"><div class="zhead"><div class="zimg">${it.img ? `<img src="${esc(it.img)}" alt="">` : ''}</div>
+      <div><div class="ztitle">${esc(it.name)}</div><div class="zsub">${esc(it.sub)}</div></div></div><ol class="tracks" id="trk"></ol></div>`;
+    const head = v.querySelector('.zhead'), tps = Math.max(2, Math.floor((v.clientHeight - head.offsetHeight - 26) / 38));
+    const tt = Math.max(1, Math.ceil(zoomed.tracks.length / tps));
+    zoomed.tps = tps; zoomed.pg = Math.max(0, Math.min(zoomed.pg || 0, tt - 1));
+    const part = zoomed.tracks.slice(zoomed.pg * tps, zoomed.pg * tps + tps);
+    $('trk').innerHTML = part.map(t => `<li data-t="${t.n}"><span>${String(t.n).padStart(2,'0')}</span><span>${esc(t.name)}</span><span class="d">${esc(t.dur)}</span></li>`).join('');
+    if(tt > 1) $('hudR').textContent = `TRACCE ${part[0].n}–${part.at(-1).n} · ${zoomed.pg + 1}/${tt}`;
+    if(anim === true) cutIn($('trk'));
+    return;
   }
   if(!screen.items.length){
     v.innerHTML = `<div class="empty"><div><h1>Parla. Lo schermo esegue.</h1>
-      <p class="ex">«${esc(cfg().wake || 'computer')}, mostrami i miei album»</p><p class="ex">«ingrandisci il 4» · «suona il primo» · «stop»</p>
+      <p class="ex">«${cfg().wake ? esc(cfg().wake) + ', m' : 'M'}ostrami i miei album»</p><p class="ex">«ingrandisci il 4» · «suona il primo» · «prossimi» · «stop»</p>
       <p style="margin-top:14px">Apri le impostazioni ⚙ per collegare Spotify e Gemini.</p></div></div>`;
     return;
   }
-  v.innerHTML = `<div class="grid">${screen.items.map(it => `<div class="cell" data-n="${it.n}"><div class="img">${it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy">` : ''}<span class="n">${it.n}</span></div><div class="t">${esc(it.name)}</div><div class="s">${esc(it.sub)}</div></div>`).join('')}</div>`;
+  const {cols, n} = pageSize(), total = Math.max(1, Math.ceil(screen.items.length / n));
+  pg = Math.max(0, Math.min(pg, total - 1));
+  const part = screen.items.slice(pg * n, pg * n + n);
+  $('hudR').textContent = total > 1 ? `${part[0].n}–${part.at(-1).n} DI ${screen.items.length} · ${pg + 1}/${total}` : `${screen.items.length} ELEMENTI`;
+  v.innerHTML = `<div class="grid" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${part.map(it => `<div class="cell${it.n === hotN ? ' hot' : ''}" data-n="${it.n}"><div class="img">${it.img ? `<img src="${esc(it.img)}" alt="">` : ''}<span class="n">${it.n}</span></div><div class="t">${esc(it.name)}</div><div class="s">${esc(it.sub)}</div></div>`).join('')}</div>`;
+  if(anim) cutIn(v.firstElementChild);
 }
+let hotN = 0;
 function itemAt(n){
   const it = screen.items[Math.round(n) - 1];
   if(!it) throw new Error(`Non c’è il numero ${n} sullo schermo.`);
@@ -371,9 +442,9 @@ async function zoomInto(it){
     else if(it.type === 'playlist'){ const p = await sp('/playlists/' + it.id + '/items', {query:{limit:30}}); tracks = (p?.items || []).map(x => x.item || x.track).filter(Boolean).map(t => ({name:t.name, uri:t.uri, dur:fmt(t.duration_ms)})); }
     else if(it.type === 'artist'){ const s = await sp('/search', {query:{q:'artist:"' + it.name + '"', type:'track', limit:10}}); tracks = (s?.tracks?.items || []).map(t => ({name:t.name, uri:t.uri, dur:fmt(t.duration_ms)})); }
   }catch(e){ /* show cover anyway */ }
-  zoomed = {item:it, tracks:tracks.map((t, i) => ({...t, n:i+1}))};
+  zoomed = {item:it, pg:0, tracks:tracks.map((t, i) => ({...t, n:i+1}))};
   document.querySelectorAll('.cell').forEach(c => c.classList.remove('hot'));
-  render();
+  render('zoom');
   return {ingrandito:it.name, tracce:zoomed.tracks.map(t => `${t.n}. ${t.name}`)};
 }
 
@@ -397,17 +468,18 @@ const ACTIONS = {
     return show(t + 's', 'Ricerca: ' + testo, (map[0]?.items || []).filter(Boolean).map(map[1]));
   },
   async ingrandisci({numero}){ return zoomInto(itemAt(numero)); },
-  async torna_alla_griglia(){ zoomed = null; render(); return {ok:true}; },
-  async scorri({direzione='giu'} = {}){
-    const v = $('view'), h = v.clientHeight * 0.85;
-    if(direzione === 'su') v.scrollBy({top:-h, behavior:'smooth'});
-    else if(direzione === 'inizio') v.scrollTo({top:0, behavior:'smooth'});
-    else if(direzione === 'fine') v.scrollTo({top:v.scrollHeight, behavior:'smooth'});
-    else v.scrollBy({top:h, behavior:'smooth'});
-    await new Promise(r => setTimeout(r, 450));
-    const box = v.getBoundingClientRect();
-    const vis = [...v.querySelectorAll('.cell,li[data-t]')].filter(el => { const b = el.getBoundingClientRect(); return b.bottom > box.top + 20 && b.top < box.bottom - 20; }).map(el => +(el.dataset.n || el.dataset.t));
-    return {visibili: vis.length ? `${Math.min(...vis)}-${Math.max(...vis)}` : 'nessuno'};
+  async torna_alla_griglia(){ zoomed = null; render(true); return {ok:true}; },
+  async pagina({verso='avanti'} = {}){
+    if(zoomed){
+      const tt = Math.max(1, Math.ceil(zoomed.tracks.length / (zoomed.tps || 10))), np = navTo(zoomed.pg || 0, tt, verso);
+      if(np < 0 || np >= tt) throw new Error(np < 0 ? 'Sei già all’inizio.' : 'Non ci sono altre tracce.');
+      zoomed.pg = np; render(true); return {pagina:`${np + 1}/${tt}`};
+    }
+    if(!screen.items.length) throw new Error('Non c’è niente da sfogliare.');
+    const {n} = pageSize(), total = Math.max(1, Math.ceil(screen.items.length / n)), np = navTo(pg, total, verso);
+    if(np < 0 || np >= total) throw new Error(np < 0 ? 'Sei già all’inizio.' : 'Non ce ne sono altri.');
+    pg = np; render(true);
+    return {pagina:`${pg + 1}/${total}`, visibili:`${pg * n + 1}-${Math.min(screen.items.length, (pg + 1) * n)}`};
   },
   async suona({numero, traccia}){
     if(zoomed && !traccia){
@@ -417,7 +489,8 @@ const ACTIONS = {
       return {suona:t.name};
     }
     const it = itemAt(numero); await playItem(it, traccia);
-    document.querySelectorAll('.cell').forEach(c => c.classList.toggle('hot', +c.dataset.n === it.n));
+    hotN = it.n; const want = Math.floor((it.n - 1) / pageSize().n);
+    if(want !== pg){ pg = want; render(true); } else document.querySelectorAll('.cell').forEach(c => c.classList.toggle('hot', +c.dataset.n === it.n));
     return {suona:it.name};
   },
   async cerca_e_suona({testo, tipo='album'}){
@@ -444,7 +517,7 @@ const ACTIONS = {
     const d = await sp('/me/player/currently-playing');
     if(!d?.item) throw new Error('In questo momento non sta suonando niente.');
     const it = mapTrack(d.item); it.n = 1;
-    zoomed = {item:it, tracks:[]}; render();
+    zoomed = {item:it, pg:0, tracks:[]}; render('zoom');
     return {brano:it.name, artisti:it.sub, album:d.item.album?.name};
   },
   async mostra_testo({testo}){ caption(String(testo).slice(0, 400)); return {ok:true}; },
@@ -463,7 +536,7 @@ const TOOLS = [
   {name:'cerca', description:'Cerca su Spotify e mostra fino a 10 risultati numerati.', parameters:S({testo:{type:'string'}, tipo:{type:'string', enum:['album','artist','playlist','track']}}, ['testo'])},
   {name:'ingrandisci', description:'Ingrandisce l’elemento numero N dello schermo e ne mostra le tracce.', parameters:S({numero:{type:'integer'}}, ['numero'])},
   {name:'torna_alla_griglia', description:'Esce dall’ingrandimento e torna alla griglia.'},
-  {name:'scorri', description:'Scorre lo schermo. giu = "mostrami i prossimi/successivi/altri", su = "torna su/i precedenti", inizio, fine. I numeri degli elementi non cambiano.', parameters:S({direzione:{type:'string', enum:['giu','su','inizio','fine']}}, ['direzione'])},
+  {name:'pagina', description:'Lo schermo non scorre: mostra una pagina alla volta. avanti = "prossimi", "next", "avanti", "altri", "successivi"; indietro = "precedenti", "indietro"; prima, ultima. Vale per la griglia o, se c’è un ingrandimento, per le sue tracce. I numeri degli elementi non cambiano.', parameters:S({verso:{type:'string', enum:['avanti','indietro','prima','ultima']}}, ['verso'])},
   {name:'suona', description:'Suona l’elemento numero N dello schermo. Se è aperto un ingrandimento, N è il numero della traccia. "traccia" sceglie la traccia dentro un album o una playlist della griglia.', parameters:S({numero:{type:'integer'}, traccia:{type:'integer'}}, ['numero'])},
   {name:'cerca_e_suona', description:'Cerca e suona subito il primo risultato. Per brani usa tipo track, per un mood o genere usa playlist.', parameters:S({testo:{type:'string'}, tipo:{type:'string', enum:['album','artist','playlist','track']}}, ['testo'])},
   {name:'metti_in_coda', description:'Mette in coda il brano numero N (dalla griglia di brani o dalle tracce ingrandite).', parameters:S({numero:{type:'integer'}}, ['numero'])},
@@ -482,7 +555,7 @@ const TOOLS = [
 function systemText(){
   const w = (cfg().wake || '').trim();
   const scr = zoomed ? `Ingrandito: ${zoomed.item.name}. Tracce: ${zoomed.tracks.map(t => t.n + '. ' + t.name).join('; ')}`
-    : screen.items.length ? `${screen.title}: ${screen.items.map(it => it.n + '. ' + it.name).join('; ')}` : 'vuoto';
+    : screen.items.length ? `${screen.title} (pagina ${pg + 1}): ${screen.items.map(it => it.n + '. ' + it.name).join('; ')}` : 'vuoto';
   return [
     'Sei il motore di una console musicale comandata a voce, in stile macchina da analisi immagini anni Ottanta. L’utente parla italiano.',
     'Regola principale: non parlare e non conversare. Esegui ogni richiesta SOLO chiamando gli strumenti, subito, senza chiedere conferme. Dopo l’azione resta in silenzio.',
@@ -548,7 +621,8 @@ let modelBuf = '', turnActs = [], lastHeardAt = 0;
 function heard(t){ heardBuf += t; lastHeardAt = Date.now(); logLine('<b>›</b> ' + esc(heardBuf.trim())); }
 let pending = null;
 function flushTurn(detto, azioni, risposta){
-  journal('turno', {detto, azioni, ...(risposta ? {modello_ha_detto:risposta} : {}), ...(!azioni.length && detto ? {nessuna_azione:true} : {})});
+  const e = journal('turno', {detto, azioni, ...(risposta ? {modello_ha_detto:risposta} : {}), ...(!azioni.length && detto ? {nessuna_azione:true} : {}), schermo:screenState()});
+  scheduleShot(e);
 }
 function heardDone(force){
   const detto = heardBuf.trim(), risposta = modelBuf.trim();
@@ -666,8 +740,8 @@ async function pollNow(){
   if(!store.get('tok', null) || document.hidden) return;
   try{
     const d = await sp('/me/player/currently-playing');
-    if(!d?.item){ $('np').hidden = true; return; }
-    $('np').hidden = false;
+    if(!d?.item){ $('np').hidden = true; $('npEmpty').hidden = false; return; }
+    $('np').hidden = false; $('npEmpty').hidden = true;
     const im = pic(d.item.album?.images);
     if(im) $('npImg').src = im; else $('npImg').removeAttribute('src');
     $('npA').textContent = d.item.name;
@@ -705,8 +779,10 @@ $('logSave').addEventListener('click', () => {
   a.download = 'enhance-registro-' + (J.at(-1)?.t || '').slice(0,10) + '.jsonl'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 });
 $('logClear').addEventListener('click', () => { J = []; store.set('journal', J); renderJournal(); });
+$('kb').addEventListener('click', () => { const f = $('typeForm'); f.hidden = !f.hidden; if(!f.hidden) $('typeIn').focus(); render(); });
+let rsT; window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => render(), 150); });
 $('typeForm').addEventListener('submit', e => {
-  e.preventDefault();
+  e.preventDefault(); $('typeForm').hidden = true; setTimeout(() => render(), 50);
   const t = $('typeIn').value.trim(); if(!t) return;
   $('typeIn').value = ''; logLine('<b>›</b> ' + esc(t)); heardBuf = '[scritto] ' + t; lastHeardAt = Date.now();
   const w = (cfg().wake || '').trim();
@@ -726,7 +802,7 @@ document.addEventListener('visibilitychange', () => {
   else { keepAwake(); pollNow(); resumeLive(); }
 });
 setInterval(pollNow, 6000);
-setInterval(syncJournal, 60000);
+setInterval(() => { syncJournal(); pushShots(); }, 60000);
 document.addEventListener('visibilitychange', () => { if(document.hidden){ store.set('journal', J); store.set('jseq', jSeq); syncJournal(); } });
 
 render();
