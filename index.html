@@ -155,7 +155,7 @@ button,input,select{font:inherit;color:inherit}
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="setT">
   <div class="panel">
     <h2 id="setT">Impostazioni</h2>
-    <p class="k">Tutto resta salvato solo su questo browser.</p>
+    <p class="k">Tutto resta salvato solo su questo browser. <span class="mono" id="ver"></span></p>
 
     <div class="f"><span>1 · Indirizzo da incollare in Spotify (Redirect URI)</span>
       <div class="uri"><code id="redir"></code><button class="btn" id="copyRedir" type="button">Copia</button></div>
@@ -194,7 +194,8 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
-const SCOPES = 'ugc-image-upload user-read-playback-state user-modify-playback-state user-read-currently-playing streaming playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-modify user-follow-read user-read-playback-position user-top-read user-read-recently-played user-library-modify user-library-read user-read-email user-read-private';
+const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read';
+const VERSION = 'v17 · 10 dic 17:00';
 const cfg = () => ({
   cid: store.get('cid','') || '8caba5ea5a5b470f86e5db9d27aa250f', gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -781,7 +782,7 @@ function openSet(){
   $('redir').textContent = REDIRECT; $('cid').value = c.cid; $('gkey').value = c.gkey; $('gmodel').value = c.model; $('wake').value = c.wake;
   $('ghRepo').value = store.get('ghRepo', '') || 'trixma-wave/enhance-log'; $('ghTok').value = store.get('ghTok', '');
   $('spState').innerHTML = store.get('tok', null) ? '<span class="ok">collegato</span>' : '<span class="bad">non collegato</span>';
-  renderJournal(); $('sheet').classList.add('show');
+  $('ver').textContent = VERSION; renderJournal(); $('sheet').classList.add('show');
 }
 function saveSet(){
   store.set('cid', $('cid').value.trim()); store.set('gkey', $('gkey').value.trim());
