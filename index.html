@@ -45,6 +45,7 @@ button,input,select{font:inherit;color:inherit}
   <span class="lamp" id="lamp"></span>
   <span class="st" id="status">Spento</span>
   <span class="meter" aria-hidden="true"><i id="lvl"></i></span>
+  <span id="verTop" style="font-size:11px;color:var(--dim)"></span>
   <button class="iconbtn" id="reload" aria-label="Ricarica la pagina"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
   <button class="iconbtn" id="gear" aria-label="Impostazioni">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -169,6 +170,10 @@ button,input,select{font:inherit;color:inherit}
       <small>Se non si connette, prova gemini-3.1-flash-live-preview.</small></label>
     <label class="f"><span>Parola di attivazione (vuota = ascolta tutto)</span><input id="wake" autocapitalize="off" spellcheck="false">
       <small>Con la musica accesa sullo stesso telefono è meglio averla, così le canzoni non diventano comandi.</small></label>
+    <div class="f"><span>Cosa ha imparato di te</span>
+      <ol class="mono" id="memList" style="font-size:12px;padding-left:18px;margin:6px 0 0"></ol>
+      <div class="row" style="margin-top:8px"><button class="btn" id="memClear" type="button">Dimentica tutto</button></div>
+    </div>
     <div class="f"><span>Registro d’uso (resta solo su questo telefono)</span>
       <div class="mono" id="logInfo" style="font-size:12px;color:var(--dim)"></div>
       <label class="f"><span>Invio automatico su GitHub · repository privato</span><input id="ghRepo" autocapitalize="off" spellcheck="false" placeholder="trixma-wave/enhance-log"></label>
@@ -196,7 +201,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read';
-const VERSION = 'v19 · 10 dic 17:10';
+const VERSION = 'v20 · 10 dic 17:15';
 const cfg = () => ({
   cid: store.get('cid','') || '8caba5ea5a5b470f86e5db9d27aa250f', gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -523,6 +528,16 @@ const ACTIONS = {
     if(/json/.test(ct)){ try{ const j = JSON.parse(txt), s = JSON.stringify(j); return s.length <= 14000 ? j : {troncato:true, json:s.slice(0, 14000)}; }catch(e){} }
     return {testo:txt.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 12000)};
   },
+  async memoria({azione='aggiungi', nota='', numero}){
+    let mem = store.get('memoria', []);
+    if(azione === 'togli'){
+      const i = Math.round(numero) - 1; if(!mem[i]) throw new Error('Nota inesistente.');
+      const [via] = mem.splice(i, 1); store.set('memoria', mem); journal('memoria', {tolta:via}); return {ok:true, memoria:mem};
+    }
+    const t = String(nota).trim().slice(0, 240); if(!t) throw new Error('Nota vuota.');
+    mem = mem.filter(m => m !== t); mem.push(t); if(mem.length > 60) mem = mem.slice(-60);
+    store.set('memoria', mem); journal('memoria', {aggiunta:t}); return {ok:true, note:mem.length};
+  },
   async avvisa({testo}){ fail(String(testo || 'Non posso farlo.').slice(0, 220)); return {ok:true}; }
 };
 
@@ -537,25 +552,23 @@ const TOOLS = [
   {name:'pagina', description:'Sfoglia la vista corrente di una pagina: avanti, indietro, prima, ultima.', parameters:S({verso:{type:'string', enum:['avanti','indietro','prima','ultima']}}, ['verso'])},
   {name:'evidenzia', description:'Evidenzia l’elemento N sullo schermo (es. quello che sta suonando).', parameters:S({numero:{type:'integer'}}, ['numero'])},
   {name:'web', description:'Legge una pagina o un’API web (GET). Funziona solo con siti che permettono la lettura dal browser (CORS), per esempio le API di Wikipedia e Wikimedia Commons con origin=*. Utile per immagini e dati fuori da Spotify.', parameters:S({url:{type:'string'}}, ['url'])},
+  {name:'memoria', description:'Memoria persistente sulle preferenze e i gusti dell’utente, inclusa nelle tue istruzioni a ogni sessione. aggiungi una nota breve; togli la nota numero N se non vale più.', parameters:S({azione:{type:'string', enum:['aggiungi','togli']}, nota:{type:'string'}, numero:{type:'integer'}}, ['azione'])},
   {name:'avvisa', description:'L’unico modo di parlare all’utente: legge ad alta voce un messaggio breve. Solo se non puoi fare ciò che chiede.', parameters:S({testo:{type:'string'}}, ['testo'])}
 ];
 
 function systemText(){
-  const w = (cfg().wake || '').trim();
+  const w = (cfg().wake || '').trim(), mem = store.get('memoria', []);
   return [
-    'Sei un agente generalista che comanda lo schermo di una console a voce: musica dell’utente su Spotify, ma anche immagini, informazioni e qualsiasi altra cosa gli venga in mente. L’utente parla italiano.',
-    'Non parlare e non conversare: per ogni richiesta ragiona, combina gli strumenti (anche più chiamate in sequenza) e mostra il risultato sullo schermo. Niente conferme, niente domande.',
-    'Strumenti: spotify (tutta la Web API), web (legge API e pagine che lo permettono), mostra (disegna lo schermo), pagina, evidenzia, avvisa (parla, solo se non puoi).',
-    'Per mostrare foto di qualcosa: cerca immagini con web su Wikimedia Commons, per esempio https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=QUERY&gsrlimit=12&prop=imageinfo&iiprop=url&iiurlwidth=400&format=json&origin=* e usa thumburl come immagine in una griglia.',
-    'Gli elementi a schermo hanno un numero e spesso un uri Spotify: "il terzo", "3", "l’ultimo" si riferiscono a quei numeri. Per riprodurre usa spotify PUT /me/player/play con context_uri (album, playlist, artista) o uris (brani), poi evidenzia.',
-    'Note sulla Spotify Web API (modalità sviluppo, 2026): /search accetta limit fino a 10; non esistono endpoint di raccomandazioni o brani correlati, quindi consigli e scelte creative li fai tu con la tua conoscenza musicale e poi cerchi i titoli. Endpoint utili: /me/top/{artists|tracks}?time_range=short_term|medium_term|long_term, /me/albums, /me/tracks, /me/playlists, /me/player, /me/player/currently-playing, /me/player/recently-played, /albums/{id}, /artists/{id}, /playlists/{id}/items, /me/player/{play|pause|next|previous|volume|shuffle|repeat|queue}.',
-    'Un comando, un effetto: "avanti" o "next" = una pagina. Non ridisegnare lo schermo se è già giusto.',
-    'Liste complete: chiedi a Spotify limit=50 e mostra tutto (lo schermo sfoglia a pagine); per le liste che arrivano da Spotify usa il parametro mostra dello strumento spotify. Mostra pochi elementi solo se l’utente lo chiede.',
-    'Le domande ("perché…", "cos’è…") hanno risposta sullo schermo con mostra layout testo, mai a voce. avvisa serve solo per dire che qualcosa non si può fare.',
-    'Se una frase non è chiara o sembra un commento, non fare niente.',
-    'Lingua: interpreta ogni frase come italiano anche se suona come un’altra lingua. Ogni testo che mostri è in italiano.',
+    'Sei un agente generalista che comanda lo schermo di una console a voce: la musica dell’utente su Spotify e qualsiasi altra cosa gli venga in mente. L’utente parla italiano.',
+    'Modo di lavorare: capisci cosa vuole davvero, pianifica, usa gli strumenti anche in più passi, verifica il risultato e mostralo sullo schermo. Se una strada fallisce, provane un’altra. Niente conferme, niente domande, niente conversazione.',
+    'La voce è riservata ai fallimenti: avvisa solo quando nessuna combinazione di strumenti può riuscire. Tutto il resto, risposte comprese, va sullo schermo. Se una frase non è una richiesta, non fare niente.',
+    'Strumenti: spotify (tutta la Web API, con l’opzione di disegnare la risposta), web (API e pagine leggibili dal browser), mostra, pagina, evidenzia, memoria, avvisa.',
+    'Gli elementi a schermo sono numerati e spesso hanno un uri Spotify: i riferimenti dell’utente ("il terzo", "quello rosso", "l’ultimo") indicano quelli.',
+    'Note sulla Spotify Web API in modalità sviluppo (2026): /search accetta limit fino a 10; non esistono endpoint di raccomandazioni, quindi i consigli li costruisci tu con la tua conoscenza musicale e i dati dell’utente.',
+    'Impara l’utente: quando ti corregge, esprime un gusto o dice come vuole le cose, salvalo con memoria in una frase breve e generale. Usa ciò che sai per interpretare le richieste future. Non salvare dati sensibili.',
+    mem.length ? 'Cosa sai dell’utente:\n' + mem.map((m, i) => `${i + 1}. ${m}`).join('\n') : 'Non sai ancora niente delle sue preferenze.',
+    'Lingua: interpreta ogni frase come italiano anche se suona come un’altra lingua; i testi che mostri sono in italiano.',
     w ? `Considera solo le frasi che iniziano con «${w}». Ignora il resto.` : 'Ignora parole che sono chiaramente testi di canzoni o rumore di fondo.',
-    'Se una strada fallisce, provane un’altra prima di arrenderti. Usa avvisa solo quando nessuna combinazione di strumenti può riuscire, e dopo continua ad ascoltare.',
     'Schermo attuale: ' + screenSummary()
   ].join('\n');
 }
@@ -817,7 +830,7 @@ function openSet(){
   $('redir').textContent = REDIRECT; $('cid').value = c.cid; $('gkey').value = c.gkey; $('gmodel').value = c.model; $('wake').value = c.wake;
   $('ghRepo').value = store.get('ghRepo', '') || 'trixma-wave/enhance-log'; $('ghTok').value = store.get('ghTok', '');
   $('spState').innerHTML = store.get('tok', null) ? '<span class="ok">collegato</span>' : '<span class="bad">non collegato</span>';
-  $('ver').textContent = VERSION; renderJournal(); $('sheet').classList.add('show');
+  $('ver').textContent = VERSION; renderMem(); renderJournal(); $('sheet').classList.add('show');
 }
 function saveSet(){
   store.set('cid', $('cid').value.trim()); store.set('gkey', $('gkey').value.trim());
@@ -825,8 +838,19 @@ function saveSet(){
   store.set('ghRepo', $('ghRepo').value.trim()); store.set('ghTok', $('ghTok').value.trim()); setTimeout(syncJournal, 300);
 }
 
+function renderMem(){
+  const mem = store.get('memoria', []);
+  $('memList').innerHTML = mem.length ? mem.map((m, i) => `<li style="margin:4px 0">${esc(m)} <button class="btn" data-del="${i}" type="button" style="height:28px;padding:0 8px;font-size:12px">×</button></li>`).join('') : '<li style="list-style:none;margin-left:-18px;color:var(--dim)">Ancora niente.</li>';
+}
+
 /* ---------- events ---------- */
+$('memList').addEventListener('click', e => {
+  const b = e.target.closest('[data-del]'); if(!b) return;
+  const mem = store.get('memoria', []); const [via] = mem.splice(+b.dataset.del, 1); store.set('memoria', mem); journal('memoria', {tolta_a_mano:via}); renderMem();
+});
+$('memClear').addEventListener('click', () => { store.set('memoria', []); journal('memoria', {svuotata:true}); renderMem(); });
 $('gear').addEventListener('click', openSet);
+$('verTop').textContent = VERSION.split(' ·')[0];
 $('reload').addEventListener('click', () => {
   try{ store.set('journal', J); store.set('jseq', jSeq); }catch(e){}
   location.replace(REDIRECT + '?r=' + Date.now());
