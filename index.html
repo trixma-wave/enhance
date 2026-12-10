@@ -38,6 +38,7 @@ button,input,select{font:inherit;color:inherit}
 .top .st{flex:1;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .meter{width:56px;height:6px;background:#0e1a21;border-radius:3px;overflow:hidden}
 .meter i{display:block;height:100%;width:0;background:var(--ph);transition:width .08s}
+#view{pointer-events:none;-webkit-user-select:none;user-select:none}
 .iconbtn{background:none;border:1px solid var(--line);border-radius:8px;width:40px;height:36px;display:grid;place-items:center;cursor:pointer}
 .iconbtn:focus-visible,.arm:focus-visible,.btn:focus-visible{outline:2px solid var(--ph);outline-offset:2px}
 </style>
@@ -63,7 +64,7 @@ button,input,select{font:inherit;color:inherit}
 @keyframes cut{from{clip-path:inset(0 0 100% 0);opacity:.6}to{clip-path:inset(0 0 0 0);opacity:1}}
 .sub{position:absolute;left:12px;right:12px;bottom:7px;z-index:2;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .sub b{color:var(--ph);font-weight:500}
-.cell{position:relative;cursor:pointer;width:100%;max-width:var(--cover,none);justify-self:center}
+.cell{position:relative;width:100%;max-width:var(--cover,none);justify-self:center}
 .cell .img{position:relative;aspect-ratio:1;border-radius:6px;overflow:hidden;background:#0d1a20;border:1px solid #16252d}
 .cell img{width:100%;height:100%;object-fit:cover;filter:grayscale(1) contrast(1.15) brightness(.9) sepia(.25) hue-rotate(160deg);transition:filter .3s}
 .cell.hot img{filter:none}
@@ -84,7 +85,7 @@ button,input,select{font:inherit;color:inherit}
 .ztitle{font:700 22px/1.1 "Inter Tight",sans-serif;text-wrap:balance}
 .zsub{color:var(--dim);font-size:13px;margin-top:4px}
 .tracks{list-style:none;margin:14px 0 0;padding:0;counter-reset:t}
-.tracks li{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;gap:8px;padding:8px 2px;border-top:1px solid #14232b;font-size:14px;cursor:pointer}
+.tracks li{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;gap:8px;padding:8px 2px;border-top:1px solid #14232b;font-size:14px}
 .tracks li span:first-child{font-family:"IBM Plex Mono",monospace;color:var(--ph)}
 .tracks li span:nth-child(2){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tracks li .d{font-family:"IBM Plex Mono",monospace;color:var(--dim);font-size:12px}
@@ -92,11 +93,15 @@ button,input,select{font:inherit;color:inherit}
 .caption{position:absolute;left:12px;right:12px;bottom:34px;z-index:3;background:rgba(5,10,13,.92);border:1px solid #23404d;border-radius:10px;padding:12px 14px;font-size:15px;display:none}
 .caption.show{display:block;animation:zin .3s ease-out}
 .caption.err{border-color:var(--red)}
+.answer{position:absolute;left:14px;right:14px;top:50%;transform:translateY(-50%);z-index:4;max-height:78%;overflow:hidden;background:rgba(4,9,12,.96);border:1px solid #2f5566;border-radius:14px;padding:16px 18px;font-size:18px;line-height:1.4;display:none;box-shadow:0 0 0 1px #0b1a20,0 18px 50px rgba(0,0,0,.6)}
+.answer.show{display:block;animation:zin .3s ease-out}
+.ans-k{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#6fb8cf;margin-bottom:8px}
 </style>
 <main class="screen" id="screen">
   <div class="hud mono"><span id="hudL">ENHANCE</span><span id="hudR"></span></div>
   <div class="view" id="view"></div>
   <div class="caption" id="caption" role="status" aria-live="polite"></div>
+  <div class="answer" id="answer" role="status" aria-live="polite"><div class="ans-k">Risposta</div><div id="ansText"></div></div>
   <div class="sub mono" id="log">&nbsp;</div>
 </main>
 
@@ -109,20 +114,12 @@ button,input,select{font:inherit;color:inherit}
 .np .ic{font-size:11px;color:var(--dim)}
 .npEmpty[hidden]{display:none}
 .npEmpty{display:flex;align-items:center;min-height:56px;padding:0 12px;border:1px dashed var(--line);border-radius:12px;color:var(--dim);font-size:12px}
-.bottom{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 12px 12px}
-.type{display:flex;gap:6px;padding:0 12px}
-.type[hidden]{display:none}
-.type input{flex:1;height:44px;border-radius:10px;border:1px solid var(--line);background:#0a1217;padding:0 12px;font-size:16px}
-.type input:focus{outline:2px solid var(--ph);outline-offset:1px}
-.kb{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:#0a1217;display:grid;place-items:center;cursor:pointer}
+.bottom{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 12px 12px}
 .arm{width:64px;height:64px;border-radius:50%;border:2px solid #2a3a43;background:radial-gradient(circle at 50% 40%,#1a2830,#0b1216);display:grid;place-items:center;cursor:pointer;position:relative}
 .arm.on{border-color:var(--red);box-shadow:0 0 0 6px rgba(255,59,48,.12),0 0 24px rgba(255,59,48,.35)}
 .arm span{font:600 11px "IBM Plex Mono",monospace;letter-spacing:.04em}
 .arm.on span{color:var(--red)}
 </style>
-<form class="type" id="typeForm" autocomplete="off" hidden>
-  <input id="typeIn" placeholder="Scrivi un comando…" enterkeyhint="send" aria-label="Comando scritto">
-</form>
 <footer class="bottom">
   <div>
     <div class="np" id="np" hidden>
@@ -132,7 +129,6 @@ button,input,select{font:inherit;color:inherit}
     </div>
     <div class="npEmpty mono" id="npEmpty">Niente in riproduzione</div>
   </div>
-  <button class="kb" id="kb" type="button" aria-label="Scrivi un comando"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
   <button class="arm" id="arm" aria-pressed="false" aria-label="Accendi o spegni il microfono"><span id="armTxt">ACCENDI</span></button>
 </footer>
 </div>
@@ -201,7 +197,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read';
-const VERSION = 'v21 · 10 dic 17:20';
+const VERSION = 'v22 · 10 dic 17:30';
 const cfg = () => ({
   cid: store.get('cid','') || '8caba5ea5a5b470f86e5db9d27aa250f', gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -213,6 +209,13 @@ function caption(text, err){
   const c = $('caption'); c.textContent = text; c.className = 'caption show' + (err ? ' err' : '');
   clearTimeout(capTimer); capTimer = setTimeout(() => c.className = 'caption', err ? 7000 : 9000);
 }
+let ansTimer = null;
+function answer(text){
+  const t = String(text || '').trim(); if(!t) return;
+  $('ansText').textContent = t.slice(0, 700); $('answer').className = 'answer show';
+  clearTimeout(ansTimer); ansTimer = setTimeout(hideAnswer, Math.min(40000, 8000 + t.length * 70));
+}
+function hideAnswer(){ clearTimeout(ansTimer); $('answer').className = 'answer'; }
 function setStatus(t, mode){ $('status').textContent = t; $('lamp').className = 'lamp' + (mode ? ' '+mode : ''); }
 function logLine(html){ $('log').innerHTML = html; }
 let lastAudioAt = 0;
@@ -474,6 +477,10 @@ function asItem(x){
   const who = (o.artists || []).map(a => a.name).join(', ') || o.owner?.display_name || o.publisher || (o.type === 'artist' ? 'Artista' : '');
   return {titolo:o.name, sottotitolo:who, immagine:pic(o.images || o.album?.images), uri:o.uri || '', durata:o.duration_ms ? fmt(o.duration_ms) : ''};
 }
+const noteKey = t => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+{ const mem = store.get('memoria', []), seen = new Set(), out = [];
+  for(const m of mem.slice().reverse()){ const k = noteKey(m); if(!seen.has(k)){ seen.add(k); out.unshift(m); } }
+  if(out.length !== mem.length) store.set('memoria', out); }
 const ACTIONS = {
   async spotify({metodo='GET', percorso='', query, corpo, mostra}){
     const m = String(metodo).toUpperCase();
@@ -544,9 +551,10 @@ const ACTIONS = {
       const [via] = mem.splice(i, 1); store.set('memoria', mem); journal('memoria', {tolta:via}); return {ok:true, memoria:mem};
     }
     const t = String(nota).trim().slice(0, 240); if(!t) throw new Error('Nota vuota.');
-    mem = mem.filter(m => m !== t); mem.push(t); if(mem.length > 60) mem = mem.slice(-60);
+    mem = mem.filter(m => noteKey(m) !== noteKey(t)); mem.push(t); if(mem.length > 60) mem = mem.slice(-60);
     store.set('memoria', mem); journal('memoria', {aggiunta:t}); return {ok:true, note:mem.length};
   },
+  async rispondi({testo}){ answer(testo); return {ok:true, mostrato:'pop-up'}; },
   async avvisa({testo}){ fail(String(testo || 'Non posso farlo.').slice(0, 220)); return {ok:true}; }
 };
 
@@ -562,6 +570,7 @@ const TOOLS = [
   {name:'evidenzia', description:'Evidenzia l’elemento N sullo schermo (es. quello che sta suonando).', parameters:S({numero:{type:'integer'}}, ['numero'])},
   {name:'web', description:'Legge una pagina o un’API web (GET). Funziona solo con siti che permettono la lettura dal browser (CORS), per esempio le API di Wikipedia e Wikimedia Commons con origin=*. Utile per immagini e dati fuori da Spotify.', parameters:S({url:{type:'string'}}, ['url'])},
   {name:'memoria', description:'Memoria persistente sulle preferenze e i gusti dell’utente, inclusa nelle tue istruzioni a ogni sessione. aggiungi una nota breve; togli la nota numero N se non vale più.', parameters:S({azione:{type:'string', enum:['aggiungi','togli']}, nota:{type:'string'}, numero:{type:'integer'}}, ['azione'])},
+  {name:'rispondi', description:'Risponde a una domanda dell’utente con un pop-up sopra lo schermo, che resta finché non riparla. Poche frasi, in italiano. Non cambia ciò che è mostrato sotto.', parameters:S({testo:{type:'string'}}, ['testo'])},
   {name:'avvisa', description:'L’unico modo di parlare all’utente: legge ad alta voce un messaggio breve. Solo se non puoi fare ciò che chiede.', parameters:S({testo:{type:'string'}}, ['testo'])}
 ];
 
@@ -570,8 +579,8 @@ function systemText(){
   return [
     'Sei un agente generalista che comanda lo schermo di una console a voce: la musica dell’utente su Spotify e qualsiasi altra cosa gli venga in mente. L’utente parla italiano.',
     'Modo di lavorare: capisci cosa vuole davvero, pianifica, usa gli strumenti anche in più passi, verifica il risultato e mostralo sullo schermo. Se una strada fallisce, provane un’altra. Niente conferme, niente domande, niente conversazione.',
-    'La voce è riservata ai fallimenti: avvisa solo quando nessuna combinazione di strumenti può riuscire. Tutto il resto, risposte comprese, va sullo schermo. Se una frase non è una richiesta, non fare niente.',
-    'Strumenti: spotify (tutta la Web API, con l’opzione di disegnare la risposta), web (API e pagine leggibili dal browser), mostra, pagina, evidenzia, memoria, avvisa.',
+    'La voce è riservata ai fallimenti: avvisa solo quando nessuna combinazione di strumenti può riuscire. Tutto il resto va sullo schermo: le risposte alle domande (perché, come, cosa ne pensi, chi è…) con rispondi, in un pop-up; i contenuti con mostra. Se una frase non è una richiesta, non fare niente.',
+    'Strumenti: spotify (tutta la Web API, con l’opzione di disegnare la risposta), web (API e pagine leggibili dal browser), mostra, rispondi, pagina, evidenzia, memoria, avvisa.',
     'Gli elementi a schermo sono numerati e spesso hanno un uri Spotify: i riferimenti dell’utente ("il terzo", "quello rosso", "l’ultimo") indicano quelli.',
     'Note sulla Spotify Web API in modalità sviluppo (2026): /search accetta limit fino a 10; non esistono endpoint di raccomandazioni, quindi i consigli li costruisci tu con la tua conoscenza musicale e i dati dell’utente.',
     'Impara l’utente: quando ti corregge, esprime un gusto o dice come vuole le cose, salvalo con memoria in una frase breve e generale. Usa ciò che sai per interpretare le richieste future. Non salvare dati sensibili.',
@@ -642,7 +651,7 @@ function connect(){
     if(said) heard(said);
     if(msg.serverContent?.turnComplete){
       const said = modelBuf.replace(/<[^>]*>/g, '').trim();
-      if(said.length > 3 && !drewSinceHeard) caption(said.slice(0, 400));
+      if(said.length > 3 && !drewSinceHeard) answer(said);
       heardDone();
     }
     if(msg.toolCall?.functionCalls){ lastToolAt = Date.now(); runTools(msg.toolCall.functionCalls); }
@@ -677,11 +686,16 @@ function connect(){
 let heardBuf = '';
 let modelBuf = '', turnActs = [], lastHeardAt = 0;
 let drewSinceHeard = false;
-function heard(t){ heardBuf += t; lastHeardAt = Date.now(); drewSinceHeard = false; logLine('<b>›</b> ' + esc(heardBuf.trim())); }
-let pending = null;
+function heard(t){ if(!heardBuf) hideAnswer(); heardBuf += t; lastHeardAt = Date.now(); drewSinceHeard = false; logLine('<b>›</b> ' + esc(heardBuf.trim())); }
+let pending = null, lastNudge = '';
 function flushTurn(detto, azioni, risposta){
   const e = journal('turno', {detto, azioni, ...(risposta ? {modello_ha_detto:risposta} : {}), ...(!azioni.length && detto ? {nessuna_azione:true} : {}), schermo:screenState()});
   scheduleShot(e);
+  const words = detto.replace(/^\[[^\]]*\]\s*/, '').split(/\s+/).filter(Boolean).length;
+  if(!azioni.length && words >= 3 && risposta.replace(/<[^>]*>/g, '').trim().length < 4 && armed && detto !== lastNudge){
+    lastNudge = detto; journal('sollecito', {detto});
+    sendText(`(Sistema) L’utente ha detto «${detto.replace(/^\[[^\]]*\]\s*/, '')}» e non hai fatto né mostrato nulla. Se è una richiesta o una domanda, eseguila ora; se è una domanda, usa rispondi. Se era solo rumore, non fare niente.`);
+  }
 }
 function heardDone(force){
   const detto = heardBuf.trim(), risposta = modelBuf.trim();
@@ -700,7 +714,7 @@ function heardDone(force){
   turnActs = [];
 }
 
-let lastNav = null, draws = [];
+let lastNav = null, draws = [], writes = [];
 function argSummary(a){
   const o = {};
   for(const [k, v] of Object.entries(a || {})){
@@ -718,16 +732,22 @@ async function runTools(calls){
       responses.push({id:c.id, name:c.name, response:{risultato:'già fatto: una pagina per comando'}}); continue;
     }
     if(c.name === 'pagina') lastNav = {heard:lastHeardAt, t:Date.now()};
-    if(c.name === 'mostra' || c.name === 'evidenzia'){
+    if(c.name === 'mostra' || c.name === 'evidenzia' || c.name === 'rispondi'){
       const a = c.args || {}, norm = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
-      const sig = [c.name, a.layout || '', norm(a.titolo), Array.isArray(a.elementi) ? a.elementi.length : '', a.numero ?? ''].join('|');
+      const sig = [c.name, a.layout || '', norm(a.titolo || a.testo), Array.isArray(a.elementi) ? a.elementi.length : '', a.numero ?? ''].join('|');
       draws = draws.filter(d => Date.now() - d.t < 10000);
       if(draws.some(d => d.sig === sig) || draws.filter(d => d.heard === lastHeardAt && d.name === c.name).length >= 3){
         responses.push({id:c.id, name:c.name, response:{risultato:'Schermo già aggiornato. Non richiamare: il turno è finito.'}}); continue;
       }
       draws.push({sig, t:Date.now(), heard:lastHeardAt, name:c.name});
     }
-    if(['mostra','pagina','avvisa','evidenzia'].includes(c.name) || (c.name === 'spotify' && c.args?.mostra)) drewSinceHeard = true;
+    if(c.name === 'spotify' && String(c.args?.metodo || 'GET').toUpperCase() !== 'GET'){
+      const a = c.args || {}, sig = [a.metodo, a.percorso, JSON.stringify(a.corpo || ''), JSON.stringify(a.query || '')].join('|').toUpperCase();
+      writes = writes.filter(w => Date.now() - w.t < 10000);
+      if(writes.some(w => w.sig === sig)){ responses.push({id:c.id, name:c.name, response:{risultato:'Già fatto pochi secondi fa. Non ripetere: il turno è finito.'}}); continue; }
+      writes.push({sig, t:Date.now()});
+    }
+    if(['mostra','rispondi','pagina','avvisa','evidenzia'].includes(c.name) || (c.name === 'spotify' && c.args?.mostra)) drewSinceHeard = true;
     const fn = ACTIONS[c.name];
     let response; const t0 = Date.now(), dopo = lastHeardAt ? t0 - lastHeardAt : null;
     try{
@@ -893,21 +913,6 @@ function sendText(t){
   if(armed && !paused){ pendingText.push(t); lastVoiceAt = Date.now(); wake('testo'); return true; }
   fail('Accendi prima il microfono: i comandi passano da Gemini.'); return false;
 }
-$('kb').addEventListener('click', () => { const f = $('typeForm'); f.hidden = !f.hidden; if(!f.hidden) $('typeIn').focus(); setTimeout(() => render(), 50); });
-$('typeForm').addEventListener('submit', e => {
-  e.preventDefault();
-  const t = $('typeIn').value.trim(); if(!t) return;
-  $('typeIn').value = ''; $('typeForm').hidden = true; setTimeout(() => render(), 50);
-  logLine('<b>›</b> ' + esc(t)); heardBuf = '[scritto] ' + t; lastHeardAt = Date.now();
-  const w = (cfg().wake || '').trim();
-  sendText(w && !t.toLowerCase().startsWith(w.toLowerCase()) ? w + ', ' + t : t);
-});
-$('view').addEventListener('click', e => {
-  const el = e.target.closest('[data-n]'); if(!el) return;
-  const it = view.items[+el.dataset.n - 1]; if(!it) return;
-  heardBuf = `[tocco] ${it.n}. ${it.titolo}`; lastHeardAt = Date.now();
-  sendText(`Ho toccato l’elemento ${it.n}: ${it.titolo}${it.uri ? ' (' + it.uri + ')' : ''}. Fai la cosa più naturale.`);
-});
 document.addEventListener('visibilitychange', () => {
   if(document.hidden) pauseLive();
   else { keepAwake(); pollNow(); resumeLive(); }
