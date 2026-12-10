@@ -162,6 +162,8 @@ button,input,select{font:inherit;color:inherit}
       <small>Con la musica accesa sullo stesso telefono è meglio averla, così le canzoni non diventano comandi.</small></label>
     <div class="f"><span>Registro d’uso (resta solo su questo telefono)</span>
       <div class="mono" id="logInfo" style="font-size:12px;color:var(--dim)"></div>
+      <label class="f"><span>Invio automatico su GitHub · repository privato</span><input id="ghRepo" autocapitalize="off" spellcheck="false" placeholder="trixma-wave/enhance-log"></label>
+      <label class="f"><span>Token GitHub (solo quel repository, Contents: lettura e scrittura)</span><input id="ghTok" type="password" autocapitalize="off" spellcheck="false"></label>
       <div class="row" style="margin-top:8px"><button class="btn" id="logCopy" type="button">Copia registro</button><button class="btn" id="logSave" type="button">Scarica</button><button class="btn" id="logClear" type="button">Svuota</button></div>
       <ol class="mono" id="logList" style="font-size:11.5px;color:var(--dim);padding-left:18px;margin:10px 0 0;max-height:180px;overflow-y:auto"></ol>
     </div>
@@ -206,17 +208,51 @@ function fail(msg){ caption(msg, true); speak(msg); logLine('<b>✕</b> ' + esc(
 const JMAX = 3000;
 let J = store.get('journal', []);
 if(!Array.isArray(J)) J = [];
-let jTimer;
+let jSeq = store.get('jseq', J.length ? (J.at(-1).id || J.length) : 0), jTimer;
 function journal(tipo, dati){
   const d = new Date(), pad = n => String(n).padStart(2,'0');
   const t = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  J.push({t, tipo, ...dati});
+  J.push({id:++jSeq, t, tipo, ...dati});
   if(J.length > JMAX) J = J.slice(-JMAX);
-  clearTimeout(jTimer); jTimer = setTimeout(() => store.set('journal', J), 400);
+  clearTimeout(jTimer); jTimer = setTimeout(() => { store.set('journal', J); store.set('jseq', jSeq); }, 400);
+}
+
+/* ---------- journal sync to a private GitHub repo ---------- */
+let syncing = false, syncState = '';
+const u8b64 = str => { const b = new TextEncoder().encode(str); let s = ''; for(let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+const b64u8 = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
+async function syncJournal(){
+  const repo = (store.get('ghRepo', '') || '').trim(), tok = (store.get('ghTok', '') || '').trim();
+  if(!repo || !tok || syncing || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return;
+  const done = store.get('jsynced', 0), todo = J.filter(e => (e.id || 0) > done);
+  if(!todo.length) return;
+  syncing = true;
+  try{
+    const byDay = {};
+    todo.forEach(e => (byDay[e.t.slice(0, 10)] ||= []).push(e));
+    for(const [day, list] of Object.entries(byDay)){
+      const url = `https://api.github.com/repos/${repo}/contents/log/${day}.jsonl`;
+      const H = {Authorization:'Bearer ' + tok, Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28'};
+      for(let attempt = 0; attempt < 3; attempt++){
+        let sha, old = '';
+        const g = await fetch(url, {headers:H, cache:'no-store'});
+        if(g.ok){ const d = await g.json(); sha = d.sha; old = b64u8(d.content || ''); }
+        else if(g.status !== 404) throw new Error('GitHub ' + g.status);
+        const add = list.map(e => JSON.stringify(e)).join('\n') + '\n';
+        const r = await fetch(url, {method:'PUT', headers:{...H, 'Content-Type':'application/json'}, body:JSON.stringify({message:`registro ${day} (+${list.length})`, content:u8b64(old + add), ...(sha ? {sha} : {})})});
+        if(r.ok) break;
+        if(r.status !== 409 && r.status !== 422) throw new Error('GitHub ' + r.status);
+        if(attempt === 2) throw new Error('GitHub conflitto');
+      }
+      store.set('jsynced', list.at(-1).id);
+    }
+    const d = new Date(); syncState = 'inviato alle ' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+  }catch(e){ syncState = 'invio non riuscito: ' + e.message; }
+  finally{ syncing = false; if($('sheet').classList.contains('show')) renderJournal(); }
 }
 function journalText(){ return J.map(e => JSON.stringify(e)).join('\n'); }
 function renderJournal(){
-  $('logInfo').textContent = J.length ? `${J.length} eventi · dal ${J[0].t}` : 'Ancora vuoto.';
+  $('logInfo').textContent = (J.length ? `${J.length} eventi · dal ${J[0].t}` : 'Ancora vuoto.') + (syncState ? ' · GitHub: ' + syncState : '');
   $('logList').innerHTML = J.slice(-25).reverse().map(e => {
     const {t, tipo, ...rest} = e;
     return `<li>${esc(t.slice(11))} ${esc(tipo)} ${esc(JSON.stringify(rest)).slice(0, 160)}</li>`;
@@ -571,7 +607,7 @@ function disarm(){
   $('arm').classList.remove('on'); $('arm').setAttribute('aria-pressed', 'false'); $('armTxt').textContent = 'ACCENDI';
   stopMic(); try{ ws && ws.close(); }catch(e){} ws = null; ready = false;
   try{ wakeLock && wakeLock.release(); }catch(e){} wakeLock = null;
-  heardDone(); setStatus('Spento'); journal('microfono', {stato:'spento'});
+  heardDone(); setStatus('Spento'); journal('microfono', {stato:'spento'}); setTimeout(syncJournal, 800);
 }
 
 /* ---------- now playing ---------- */
@@ -593,12 +629,14 @@ async function pollNow(){
 function openSet(){
   const c = cfg();
   $('redir').textContent = REDIRECT; $('cid').value = c.cid; $('gkey').value = c.gkey; $('gmodel').value = c.model; $('wake').value = c.wake;
+  $('ghRepo').value = store.get('ghRepo', '') || 'trixma-wave/enhance-log'; $('ghTok').value = store.get('ghTok', '');
   $('spState').innerHTML = store.get('tok', null) ? '<span class="ok">collegato</span>' : '<span class="bad">non collegato</span>';
   renderJournal(); $('sheet').classList.add('show');
 }
 function saveSet(){
   store.set('cid', $('cid').value.trim()); store.set('gkey', $('gkey').value.trim());
   store.set('model', $('gmodel').value.trim() || 'gemini-3.8-live'); store.set('wake', $('wake').value.trim());
+  store.set('ghRepo', $('ghRepo').value.trim()); store.set('ghTok', $('ghTok').value.trim()); setTimeout(syncJournal, 300);
 }
 
 /* ---------- events ---------- */
@@ -634,6 +672,8 @@ $('view').addEventListener('click', async e => {
 });
 document.addEventListener('visibilitychange', () => { if(!document.hidden){ keepAwake(); pollNow(); } });
 setInterval(pollNow, 6000);
+setInterval(syncJournal, 60000);
+document.addEventListener('visibilitychange', () => { if(document.hidden){ store.set('journal', J); store.set('jseq', jSeq); syncJournal(); } });
 
 render();
 handleRedirect().then(pollNow);
