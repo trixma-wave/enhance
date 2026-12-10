@@ -196,7 +196,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read';
-const VERSION = 'v18 · 10 dic 17:02';
+const VERSION = 'v19 · 10 dic 17:10';
 const cfg = () => ({
   cid: store.get('cid','') || '8caba5ea5a5b470f86e5db9d27aa250f', gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -446,8 +446,23 @@ function fit(d){
   for(const cap of [50, 20, 10]){ const s = JSON.stringify(compact(d, cap)); if(s.length <= 14000) return JSON.parse(s); }
   return {troncato:true, anteprima:JSON.stringify(compact(d, 5)).slice(0, 12000)};
 }
+function listFrom(d){
+  if(Array.isArray(d)) return d;
+  if(!d || typeof d !== 'object') return [];
+  if(Array.isArray(d.items)) return d.items;
+  for(const k of ['tracks','albums','artists','playlists','shows','episodes','audiobooks']){
+    const v = d[k]; if(Array.isArray(v)) return v; if(v && Array.isArray(v.items)) return v.items;
+  }
+  return [];
+}
+function asItem(x){
+  const o = x?.track || x?.album || x?.item || x?.show || x?.episode || x;
+  if(!o || typeof o !== 'object' || !o.name) return null;
+  const who = (o.artists || []).map(a => a.name).join(', ') || o.owner?.display_name || o.publisher || (o.type === 'artist' ? 'Artista' : '');
+  return {titolo:o.name, sottotitolo:who, immagine:pic(o.images || o.album?.images), uri:o.uri || '', durata:o.duration_ms ? fmt(o.duration_ms) : ''};
+}
 const ACTIONS = {
-  async spotify({metodo='GET', percorso='', query, corpo}){
+  async spotify({metodo='GET', percorso='', query, corpo, mostra}){
     const m = String(metodo).toUpperCase();
     if(!['GET','PUT','POST','DELETE'].includes(m)) throw new Error('Metodo non valido.');
     const path = String(percorso).replace(/^https:\/\/api\.spotify\.com\/v1/, '');
@@ -463,6 +478,15 @@ const ACTIONS = {
       } else throw e;
     }
     if(path.startsWith('/me/player') && m !== 'GET') setTimeout(pollNow, 900);
+    if(mostra && typeof mostra === 'object' && d){
+      const L = ['griglia','lista','dettaglio'].includes(mostra.layout) ? mostra.layout : 'griglia';
+      const single = !listFrom(d).length && d.name ? d : null;
+      const elementi = (single && single.tracks ? listFrom(single) : listFrom(d)).map(asItem).filter(Boolean);
+      await ACTIONS.mostra({titolo:mostra.titolo || single?.name || '', layout:single ? 'dettaglio' : L, elementi,
+        immagine:single ? pic(single.images) : undefined,
+        sottotitolo:single ? [(single.artists || []).map(a => a.name).join(', '), (single.release_date || '').slice(0, 4)].filter(Boolean).join(' · ') : undefined});
+      return {mostrati:elementi.length, elenco:view.items.slice(0, 60).map(it => `${it.n}. ${it.titolo}${it.sottotitolo ? ' — ' + it.sottotitolo : ''} [${it.uri}]`)};
+    }
     return d == null ? {ok:true} : fit(d);
   },
   async mostra({titolo='', layout='griglia', elementi=[], immagine, sottotitolo, testo}){
@@ -505,7 +529,8 @@ const ACTIONS = {
 const S = (props, req) => ({type:'object', properties:props, ...(req ? {required:req} : {})});
 const TOOLS = [
   {name:'spotify', description:'Chiama qualsiasi endpoint della Spotify Web API con l’account dell’utente (lettura, ricerca, libreria, playlist, riproduzione). Restituisce il JSON compattato: le immagini diventano "img", le durate "durata".',
-    parameters:S({metodo:{type:'string', enum:['GET','PUT','POST','DELETE']}, percorso:{type:'string', description:'es. /me/top/artists, /search, /me/player/play'}, query:{type:'object', description:'parametri della query string'}, corpo:{type:'object', description:'corpo JSON'}}, ['metodo','percorso'])},
+    parameters:S({metodo:{type:'string', enum:['GET','PUT','POST','DELETE']}, percorso:{type:'string', description:'es. /me/top/artists, /search, /me/player/play'}, query:{type:'object', description:'parametri della query string, es. {"limit":50}'}, corpo:{type:'object', description:'corpo JSON'},
+      mostra:{type:'object', description:'Se presente, lo schermo mostra subito TUTTI gli elementi della risposta (album, brani, artisti, playlist; per un singolo album il dettaglio con le tracce). Più veloce e completo che ricopiarli con mostra.', properties:{titolo:{type:'string'}, layout:{type:'string', enum:['griglia','lista','dettaglio']}}}}, ['metodo','percorso'])},
   {name:'mostra', description:'Disegna lo schermo. griglia = copertine numerate; lista = righe numerate; dettaglio = immagine grande con titolo, sottotitolo, testo e righe numerate sotto; testo = un messaggio a tutto schermo. Lo schermo non scorre: si sfoglia a pagine.',
     parameters:S({titolo:{type:'string'}, layout:{type:'string', enum:['griglia','lista','dettaglio','testo']}, sottotitolo:{type:'string'}, testo:{type:'string'}, immagine:{type:'string', description:'URL https'},
       elementi:{type:'array', items:{type:'object', properties:{titolo:{type:'string'}, sottotitolo:{type:'string'}, immagine:{type:'string'}, uri:{type:'string'}, durata:{type:'string'}}, required:['titolo']}}}, ['titolo','layout'])},
@@ -524,7 +549,10 @@ function systemText(){
     'Per mostrare foto di qualcosa: cerca immagini con web su Wikimedia Commons, per esempio https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=QUERY&gsrlimit=12&prop=imageinfo&iiprop=url&iiurlwidth=400&format=json&origin=* e usa thumburl come immagine in una griglia.',
     'Gli elementi a schermo hanno un numero e spesso un uri Spotify: "il terzo", "3", "l’ultimo" si riferiscono a quei numeri. Per riprodurre usa spotify PUT /me/player/play con context_uri (album, playlist, artista) o uris (brani), poi evidenzia.',
     'Note sulla Spotify Web API (modalità sviluppo, 2026): /search accetta limit fino a 10; non esistono endpoint di raccomandazioni o brani correlati, quindi consigli e scelte creative li fai tu con la tua conoscenza musicale e poi cerchi i titoli. Endpoint utili: /me/top/{artists|tracks}?time_range=short_term|medium_term|long_term, /me/albums, /me/tracks, /me/playlists, /me/player, /me/player/currently-playing, /me/player/recently-played, /albums/{id}, /artists/{id}, /playlists/{id}/items, /me/player/{play|pause|next|previous|volume|shuffle|repeat|queue}.',
-    'Un comando, un effetto: "avanti" o "next" = una pagina.',
+    'Un comando, un effetto: "avanti" o "next" = una pagina. Non ridisegnare lo schermo se è già giusto.',
+    'Liste complete: chiedi a Spotify limit=50 e mostra tutto (lo schermo sfoglia a pagine); per le liste che arrivano da Spotify usa il parametro mostra dello strumento spotify. Mostra pochi elementi solo se l’utente lo chiede.',
+    'Le domande ("perché…", "cos’è…") hanno risposta sullo schermo con mostra layout testo, mai a voce. avvisa serve solo per dire che qualcosa non si può fare.',
+    'Se una frase non è chiara o sembra un commento, non fare niente.',
     'Lingua: interpreta ogni frase come italiano anche se suona come un’altra lingua. Ogni testo che mostri è in italiano.',
     w ? `Considera solo le frasi che iniziano con «${w}». Ignora il resto.` : 'Ignora parole che sono chiaramente testi di canzoni o rumore di fondo.',
     'Se una strada fallisce, provane un’altra prima di arrenderti. Usa avvisa solo quando nessuna combinazione di strumenti può riuscire, e dopo continua ad ascoltare.',
@@ -645,7 +673,7 @@ function heardDone(force){
   turnActs = [];
 }
 
-let lastNav = null;
+let lastNav = null, lastDraw = null;
 function argSummary(a){
   const o = {};
   for(const [k, v] of Object.entries(a || {})){
@@ -663,6 +691,11 @@ async function runTools(calls){
       responses.push({id:c.id, name:c.name, response:{risultato:'già fatto: una pagina per comando'}}); continue;
     }
     if(c.name === 'pagina') lastNav = {heard:lastHeardAt, t:Date.now()};
+    if(c.name === 'mostra'){
+      const sig = JSON.stringify(c.args || {});
+      if(lastDraw && lastDraw.sig === sig && Date.now() - lastDraw.t < 8000){ responses.push({id:c.id, name:c.name, response:{risultato:'già sullo schermo'}}); continue; }
+      lastDraw = {sig, t:Date.now()};
+    }
     const fn = ACTIONS[c.name];
     let response; const t0 = Date.now(), dopo = lastHeardAt ? t0 - lastHeardAt : null;
     try{
