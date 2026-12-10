@@ -1,4 +1,4 @@
-# Lente
+# Esper
 
 Console musicale comandata a voce: microfono sempre acceso → Gemini Live (function calling) → Spotify Web API.
 Esegue in silenzio; parla solo se un comando non si può fare.

@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#06090c">
-<title>Lente</title>
+<title>Esper</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter+Tight:wght@500;600;700&display=swap" rel="stylesheet">
@@ -88,7 +88,7 @@ button,input,select{font:inherit;color:inherit}
 .caption.err{border-color:var(--red)}
 </style>
 <main class="screen" id="screen">
-  <div class="hud mono"><span id="hudL">LENTE</span><span id="hudR"></span></div>
+  <div class="hud mono"><span id="hudL">ESPER</span><span id="hudR"></span></div>
   <div class="view" id="view"></div>
   <div class="caption" id="caption" role="status" aria-live="polite"></div>
 </main>
@@ -260,7 +260,7 @@ function show(kind, title, items){
 }
 function render(){
   const v = $('view');
-  $('hudL').textContent = zoomed ? 'ZOOM · N ' + String(zoomed.item.n).padStart(2,'0') : (screen.title || 'LENTE').toUpperCase();
+  $('hudL').textContent = zoomed ? 'ZOOM · N ' + String(zoomed.item.n).padStart(2,'0') : (screen.title || 'ESPER').toUpperCase();
   $('hudR').textContent = zoomed ? '' : (screen.items.length ? screen.items.length + ' ELEMENTI' : '');
   if(zoomed){
     const it = zoomed.item;
