@@ -106,7 +106,7 @@ button,input,select{font:inherit;color:inherit}
 .np .ic{font-size:11px;color:var(--dim)}
 .npEmpty[hidden]{display:none}
 .npEmpty{display:flex;align-items:center;min-height:56px;padding:0 12px;border:1px dashed var(--line);border-radius:12px;color:var(--dim);font-size:12px}
-.bottom{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 12px 12px}
+.bottom{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 12px 12px}
 .type{display:flex;gap:6px;padding:0 12px}
 .type[hidden]{display:none}
 .type input{flex:1;height:44px;border-radius:10px;border:1px solid var(--line);background:#0a1217;padding:0 12px;font-size:16px}
@@ -117,6 +117,9 @@ button,input,select{font:inherit;color:inherit}
 .arm span{font:600 11px "IBM Plex Mono",monospace;letter-spacing:.04em}
 .arm.on span{color:var(--red)}
 </style>
+<form class="type" id="typeForm" autocomplete="off" hidden>
+  <input id="typeIn" placeholder="Scrivi un comando…" enterkeyhint="send" aria-label="Comando scritto">
+</form>
 <footer class="bottom">
   <div>
     <div class="np" id="np" hidden>
@@ -126,6 +129,7 @@ button,input,select{font:inherit;color:inherit}
     </div>
     <div class="npEmpty mono" id="npEmpty">Niente in riproduzione</div>
   </div>
+  <button class="kb" id="kb" type="button" aria-label="Scrivi un comando"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
   <button class="arm" id="arm" aria-pressed="false" aria-label="Accendi o spegni il microfono"><span id="armTxt">ACCENDI</span></button>
 </footer>
 </div>
@@ -189,7 +193,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
-const SCOPES = 'user-library-read user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private';
+const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read';
 const cfg = () => ({
   cid: store.get('cid','') || '8caba5ea5a5b470f86e5db9d27aa250f', gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -301,8 +305,7 @@ async function pushShots(){
 }
 function screenState(){
   const cap = $('caption').classList.contains('show') ? $('caption').textContent : '';
-  const base = zoomed ? {vista:'zoom', titolo:zoomed.item.name, tracce:zoomed.tracks.length, pagina_tracce:(zoomed.pg || 0) + 1}
-    : screen.items.length ? {vista:screen.kind, titolo:screen.title, pagina:pg + 1, visibili:$('hudR').textContent} : {vista:'vuota'};
+  const base = {layout:view.layout, titolo:view.titolo, elementi:view.items.length, pagina:pg + 1, hud:$('hudR').textContent};
   return cap ? {...base, didascalia:cap} : base;
 }
 function journalText(){ return J.map(e => JSON.stringify(e)).join('\n'); }
@@ -362,240 +365,166 @@ async function sp(path, {method='GET', body, query, retry=true} = {}){
   return d;
 }
 
-/* ---------- screen model ---------- */
-let screen = {kind:'none', title:'', items:[]};
-let zoomed = null; // {item, tracks:[{n,name,uri,dur}]}
-const pic = imgs => safeImg((imgs || []).slice().sort((a,b) => (a.width||0) - (b.width||0)).find(i => (i.width||640) >= 200)?.url || imgs?.[0]?.url);
-const mapAlbum = a => ({type:'album', id:a.id, uri:a.uri, name:a.name, sub:(a.artists||[]).map(x => x.name).join(', '), img:pic(a.images)});
-const mapArtist = a => ({type:'artist', id:a.id, uri:a.uri, name:a.name, sub:'Artista', img:pic(a.images)});
-const mapPl = p => ({type:'playlist', id:p.id, uri:p.uri, name:p.name, sub:p.owner?.display_name ? 'di ' + p.owner.display_name : 'Playlist', img:pic(p.images)});
-const mapTrack = t => ({type:'track', id:t.id, uri:t.uri, name:t.name, sub:(t.artists||[]).map(x => x.name).join(', '), img:pic(t.album?.images), album:t.album?.uri});
-
-let pg = 0;
+/* ---------- screen: one generic view the agent fills ---------- */
+// view = {titolo, layout:'griglia'|'lista'|'dettaglio'|'testo', immagine, sottotitolo, testo, items:[{n,titolo,sottotitolo,img,uri,durata}]}
+let view = {titolo:'', layout:'griglia', items:[]};
+let pg = 0, hotN = 0;
+const fmt = ms => { const s = Math.round((ms||0)/1000); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
 function pageSize(){
   const v = $('view'), w = v.clientWidth - 24, h = v.clientHeight - 6;
-  const cols = v.clientWidth >= 600 ? 4 : 3, gap = 10, cw = (w - gap * (cols - 1)) / cols;
-  const TXT = 38;
+  if(view.layout !== 'griglia'){
+    const head = v.querySelector('.zhead');
+    return {cols:1, n:Math.max(2, Math.floor((h - (head ? head.offsetHeight + 14 : 0)) / 38)), cover:0};
+  }
+  const cols = v.clientWidth >= 600 ? 4 : 3, gap = 10, cw = (w - gap * (cols - 1)) / cols, TXT = 38;
   let rows = Math.max(1, Math.floor((h + gap) / (cw + TXT + gap))), cover = cw;
   const tight = (h - gap * rows) / (rows + 1) - TXT;
   if(tight >= cw * 0.72){ rows += 1; cover = Math.floor(tight); }
   return {cols, n:cols * rows, cover:Math.floor(cover)};
 }
-const navTo = (p, total, verso) => verso === 'indietro' ? p - 1 : verso === 'prima' ? 0 : verso === 'ultima' ? total - 1 : p + 1;
-function show(kind, title, items){
-  screen = {kind, title, items:items.map((it, i) => ({...it, n:i+1}))}; zoomed = null; pg = 0; render(true);
-  return {schermo:title, elementi:screen.items.map(it => `${it.n}. ${it.name}${it.sub ? ' — ' + it.sub : ''}`)};
-}
-function cutIn(el){ el.classList.remove('cut'); void el.offsetWidth; el.classList.add('cut'); }
+function cutIn(el){ if(!el) return; el.classList.remove('cut'); void el.offsetWidth; el.classList.add('cut'); }
 function render(anim){
   const v = $('view');
-  $('hudL').textContent = zoomed ? 'ZOOM · N ' + String(zoomed.item.n).padStart(2,'0') : (screen.title || 'ENHANCE').toUpperCase();
+  $('hudL').textContent = (view.titolo || 'ENHANCE').toUpperCase();
   $('hudR').textContent = '';
-  if(zoomed){
-    const it = zoomed.item, fresh = !v.querySelector('.zhead') || anim === 'zoom';
-    v.innerHTML = `<div class="${fresh ? 'zoom' : ''}"><div class="zhead"><div class="zimg">${it.img ? `<img src="${esc(it.img)}" alt="">` : ''}</div>
-      <div><div class="ztitle">${esc(it.name)}</div><div class="zsub">${esc(it.sub)}</div></div></div><ol class="tracks" id="trk"></ol></div>`;
-    const head = v.querySelector('.zhead'), tps = Math.max(2, Math.floor((v.clientHeight - head.offsetHeight - 26) / 38));
-    const tt = Math.max(1, Math.ceil(zoomed.tracks.length / tps));
-    zoomed.tps = tps; zoomed.pg = Math.max(0, Math.min(zoomed.pg || 0, tt - 1));
-    const part = zoomed.tracks.slice(zoomed.pg * tps, zoomed.pg * tps + tps);
-    $('trk').innerHTML = part.map(t => `<li data-t="${t.n}"><span>${String(t.n).padStart(2,'0')}</span><span>${esc(t.name)}</span><span class="d">${esc(t.dur)}</span></li>`).join('');
-    if(tt > 1) $('hudR').textContent = `TRACCE ${part[0].n}–${part.at(-1).n} · ${zoomed.pg + 1}/${tt}`;
-    if(anim === true) cutIn($('trk'));
-    return;
+  if(view.layout === 'testo'){
+    v.innerHTML = `<div class="empty"><div><h1>${esc(view.titolo)}</h1><p style="font-size:17px;color:var(--ink);text-wrap:pretty">${esc(view.testo)}</p></div></div>`;
+    if(anim) cutIn(v.firstElementChild); return;
   }
-  if(!screen.items.length){
+  if(!view.items.length && view.layout !== 'dettaglio'){
     v.innerHTML = `<div class="empty"><div><h1>Parla. Lo schermo esegue.</h1>
-      <p class="ex">«${cfg().wake ? esc(cfg().wake) + ', m' : 'M'}ostrami i miei album»</p><p class="ex">«ingrandisci il 4» · «suona il primo» · «prossimi» · «stop»</p>
+      <p class="ex">«mostrami i miei album» · «suona il terzo» · «prossimi»</p><p class="ex">«cosa mi potrebbe piacere?» · «stop»</p>
       <p style="margin-top:14px">Apri le impostazioni ⚙ per collegare Spotify e Gemini.</p></div></div>`;
     return;
   }
-  const {cols, n, cover} = pageSize(), total = Math.max(1, Math.ceil(screen.items.length / n));
+  if(view.layout === 'dettaglio' || view.layout === 'lista'){
+    const head = view.layout === 'dettaglio' ? `<div class="zhead"><div class="zimg">${view.immagine ? `<img src="${esc(view.immagine)}" alt="">` : ''}</div>
+      <div><div class="ztitle">${esc(view.titolo)}</div><div class="zsub">${esc(view.sottotitolo || '')}</div>${view.testo ? `<div class="zsub" style="margin-top:8px;color:var(--ink)">${esc(view.testo)}</div>` : ''}</div></div>` : '';
+    v.innerHTML = `<div class="${anim === 'zoom' ? 'zoom' : ''}">${head}<ol class="tracks" id="trk"></ol></div>`;
+    const {n} = pageSize(), total = Math.max(1, Math.ceil(view.items.length / n));
+    pg = Math.max(0, Math.min(pg, total - 1));
+    const part = view.items.slice(pg * n, pg * n + n);
+    $('trk').innerHTML = part.map(t => `<li data-n="${t.n}" class="${t.n === hotN ? 'hot' : ''}"><span>${String(t.n).padStart(2,'0')}</span><span>${esc(t.titolo)}${t.sottotitolo ? ` <span style="color:var(--dim)">· ${esc(t.sottotitolo)}</span>` : ''}</span><span class="d">${esc(t.durata || '')}</span></li>`).join('');
+    if(total > 1) $('hudR').textContent = `${part[0].n}–${part.at(-1).n} DI ${view.items.length} · ${pg + 1}/${total}`;
+    if(anim === true) cutIn($('trk'));
+    return;
+  }
+  const {cols, n, cover} = pageSize(), total = Math.max(1, Math.ceil(view.items.length / n));
   pg = Math.max(0, Math.min(pg, total - 1));
-  const part = screen.items.slice(pg * n, pg * n + n);
-  $('hudR').textContent = total > 1 ? `${part[0].n}–${part.at(-1).n} DI ${screen.items.length} · ${pg + 1}/${total}` : `${screen.items.length} ELEMENTI`;
-  v.innerHTML = `<div class="grid" style="grid-template-columns:repeat(${cols},minmax(0,1fr));--cover:${cover}px">${part.map(it => `<div class="cell${it.n === hotN ? ' hot' : ''}" data-n="${it.n}"><div class="img">${it.img ? `<img src="${esc(it.img)}" alt="">` : ''}<span class="n">${it.n}</span></div><div class="t">${esc(it.name)}</div><div class="s">${esc(it.sub)}</div></div>`).join('')}</div>`;
+  const part = view.items.slice(pg * n, pg * n + n);
+  $('hudR').textContent = total > 1 ? `${part[0].n}–${part.at(-1).n} DI ${view.items.length} · ${pg + 1}/${total}` : `${view.items.length} ELEMENTI`;
+  v.innerHTML = `<div class="grid" style="grid-template-columns:repeat(${cols},minmax(0,1fr));--cover:${cover}px">${part.map(it => `<div class="cell${it.n === hotN ? ' hot' : ''}" data-n="${it.n}"><div class="img">${it.img ? `<img src="${esc(it.img)}" alt="">` : ''}<span class="n">${it.n}</span></div><div class="t">${esc(it.titolo)}</div><div class="s">${esc(it.sottotitolo || '')}</div></div>`).join('')}</div>`;
   if(anim) cutIn(v.firstElementChild);
 }
-let hotN = 0;
-function itemAt(n){
-  const it = screen.items[Math.round(n) - 1];
-  if(!it) throw new Error(`Non c’è il numero ${n} sullo schermo.`);
-  return it;
+function screenSummary(){
+  if(view.layout === 'testo') return `testo: ${view.titolo}`;
+  if(!view.items.length && view.layout !== 'dettaglio') return 'vuoto';
+  const {n} = pageSize();
+  return `${view.layout} «${view.titolo}», pagina ${pg + 1} (visibili ${pg * n + 1}-${Math.min(view.items.length, (pg + 1) * n)}): ` + view.items.map(it => `${it.n}. ${it.titolo}${it.uri ? ' [' + it.uri + ']' : ''}`).join('; ');
 }
-const fmt = ms => { const s = Math.round((ms||0)/1000); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
 
-/* ---------- actions (called by the model) ---------- */
-async function playBody(body){
-  try{ await sp('/me/player/play', {method:'PUT', body}); }
-  catch(e){
-    if(e.status !== 404) throw e;
-    const d = await sp('/me/player/devices');
-    const dev = (d?.devices || []).find(x => !x.is_restricted);
-    if(!dev) throw new Error('Nessun dispositivo Spotify attivo: apri l’app Spotify e riprova.');
-    await sp('/me/player/play', {method:'PUT', query:{device_id:dev.id}, body});
+/* ---------- generic tools for the agent ---------- */
+const DROP = new Set(['available_markets','external_urls','external_ids','href','preview_url','disc_number','is_local','linked_from','restrictions','copyrights','label','isrc','is_playable','explicit','track_number','snapshot_id','primary_color','collaborative','public','owner_id','video_thumbnail','added_by','is_playable','genres_count']);
+function compact(x, cap){
+  if(Array.isArray(x)) return x.slice(0, cap).map(y => compact(y, cap));
+  if(!x || typeof x !== 'object') return x;
+  const o = {};
+  for(const [k, v] of Object.entries(x)){
+    if(DROP.has(k)) continue;
+    if(k === 'images'){ const im = pic(v); if(im) o.img = im; continue; }
+    if(k === 'duration_ms'){ o.durata = fmt(v); continue; }
+    o[k] = compact(v, cap);
   }
-  setTimeout(pollNow, 900);
+  return o;
 }
-async function playItem(it, track){
-  if(it.type === 'track') return playBody({uris:[it.uri]});
-  const body = {context_uri:it.uri};
-  if(track && it.type !== 'artist') body.offset = {position:Math.max(0, Math.round(track) - 1)};
-  return playBody(body);
+const pic = imgs => safeImg((imgs || []).slice().sort((a,b) => (a.width||0) - (b.width||0)).find(i => (i.width||640) >= 200)?.url || imgs?.[0]?.url);
+function fit(d){
+  for(const cap of [50, 20, 10]){ const s = JSON.stringify(compact(d, cap)); if(s.length <= 14000) return JSON.parse(s); }
+  return {troncato:true, anteprima:JSON.stringify(compact(d, 5)).slice(0, 12000)};
 }
-async function zoomInto(it){
-  let tracks = [];
-  try{
-    if(it.type === 'album'){ const a = await sp('/albums/' + it.id); tracks = (a?.tracks?.items || []).map(t => ({name:t.name, uri:t.uri, dur:fmt(t.duration_ms)})); }
-    else if(it.type === 'playlist'){ const p = await sp('/playlists/' + it.id + '/items', {query:{limit:30}}); tracks = (p?.items || []).map(x => x.item || x.track).filter(Boolean).map(t => ({name:t.name, uri:t.uri, dur:fmt(t.duration_ms)})); }
-    else if(it.type === 'artist'){ const s = await sp('/search', {query:{q:'artist:"' + it.name + '"', type:'track', limit:10}}); tracks = (s?.tracks?.items || []).map(t => ({name:t.name, uri:t.uri, dur:fmt(t.duration_ms)})); }
-  }catch(e){ /* show cover anyway */ }
-  zoomed = {item:it, pg:0, tracks:tracks.map((t, i) => ({...t, n:i+1}))};
-  document.querySelectorAll('.cell').forEach(c => c.classList.remove('hot'));
-  render('zoom');
-  return {ingrandito:it.name, tracce:zoomed.tracks.map(t => `${t.n}. ${t.name}`)};
-}
-
 const ACTIONS = {
-  async mostra_album_salvati(){ const d = await sp('/me/albums', {query:{limit:50}}); return show('albums', 'Album salvati', (d?.items || []).map(x => mapAlbum(x.album))); },
-  async mostra_album_preferiti({periodo='medium_term'} = {}){
-    const d = await sp('/me/top/tracks', {query:{limit:50, time_range:periodo}});
-    const score = new Map();
-    (d?.items || []).forEach((t, i) => { if(!t.album) return; const k = t.album.id; const s = score.get(k) || {a:t.album, s:0}; s.s += 50 - i; score.set(k, s); });
-    const list = [...score.values()].sort((a,b) => b.s - a.s).slice(0, 30).map(x => mapAlbum(x.a));
-    return show('albums', 'Album più ascoltati', list);
-  },
-  async mostra_artisti_preferiti({periodo='medium_term'} = {}){ const d = await sp('/me/top/artists', {query:{limit:30, time_range:periodo}}); return show('artists', 'Artisti più ascoltati', (d?.items || []).map(mapArtist)); },
-  async mostra_brani_preferiti({periodo='short_term'} = {}){ const d = await sp('/me/top/tracks', {query:{limit:30, time_range:periodo}}); return show('tracks', 'Brani più ascoltati', (d?.items || []).map(mapTrack)); },
-  async mostra_ascoltati_di_recente(){ const d = await sp('/me/player/recently-played', {query:{limit:30}}); return show('tracks', 'Ascoltati di recente', (d?.items || []).map(x => mapTrack(x.track))); },
-  async mostra_playlist(){ const d = await sp('/me/playlists', {query:{limit:50}}); return show('playlists', 'Le tue playlist', (d?.items || []).filter(Boolean).map(mapPl)); },
-  async cerca({testo, tipo='album'}){
-    const t = ['album','artist','playlist','track'].includes(tipo) ? tipo : 'album';
-    const d = await sp('/search', {query:{q:testo, type:t, limit:10}});
-    const map = {album:[d?.albums, mapAlbum], artist:[d?.artists, mapArtist], playlist:[d?.playlists, mapPl], track:[d?.tracks, mapTrack]}[t];
-    return show(t + 's', 'Ricerca: ' + testo, (map[0]?.items || []).filter(Boolean).map(map[1]));
-  },
-  async ingrandisci({numero}){ return zoomInto(itemAt(numero)); },
-  async torna_alla_griglia(){ zoomed = null; render(true); return {ok:true}; },
-  async pagina({verso='avanti'} = {}){
-    if(zoomed){
-      const tt = Math.max(1, Math.ceil(zoomed.tracks.length / (zoomed.tps || 10))), np = navTo(zoomed.pg || 0, tt, verso);
-      if(np < 0 || np >= tt) throw new Error(np < 0 ? 'Sei già all’inizio.' : 'Non ci sono altre tracce.');
-      zoomed.pg = np; render(true); return {pagina:`${np + 1}/${tt}`};
+  async spotify({metodo='GET', percorso='', query, corpo}){
+    const m = String(metodo).toUpperCase();
+    if(!['GET','PUT','POST','DELETE'].includes(m)) throw new Error('Metodo non valido.');
+    const path = String(percorso).replace(/^https:\/\/api\.spotify\.com\/v1/, '');
+    if(!/^\/[A-Za-z0-9_\-\/.%,:]+$/.test(path)) throw new Error('Percorso Spotify non valido.');
+    const q = query && typeof query === 'object' ? query : undefined, b = corpo && typeof corpo === 'object' ? corpo : undefined;
+    let d;
+    try{ d = await sp(path, {method:m, query:q, body:b}); }
+    catch(e){
+      if(e.status === 404 && path.startsWith('/me/player') && m !== 'GET'){
+        const dv = await sp('/me/player/devices'), dev = (dv?.devices || []).find(x => !x.is_restricted);
+        if(!dev) throw new Error('Nessun dispositivo Spotify attivo: apri l’app Spotify.');
+        d = await sp(path, {method:m, query:{...(q || {}), device_id:dev.id}, body:b});
+      } else throw e;
     }
-    if(!screen.items.length) throw new Error('Non c’è niente da sfogliare.');
-    const {n} = pageSize(), total = Math.max(1, Math.ceil(screen.items.length / n)), np = navTo(pg, total, verso);
+    if(path.startsWith('/me/player') && m !== 'GET') setTimeout(pollNow, 900);
+    return d == null ? {ok:true} : fit(d);
+  },
+  async mostra({titolo='', layout='griglia', elementi=[], immagine, sottotitolo, testo}){
+    const L = ['griglia','lista','dettaglio','testo'].includes(layout) ? layout : 'griglia';
+    const items = (Array.isArray(elementi) ? elementi : []).slice(0, 200).map((e, i) => ({
+      n:i + 1, titolo:String(e?.titolo ?? e?.name ?? ''), sottotitolo:String(e?.sottotitolo ?? ''), img:safeImg(e?.immagine ?? e?.img), uri:String(e?.uri ?? ''), durata:String(e?.durata ?? '')
+    }));
+    view = {titolo:String(titolo), layout:L, items, immagine:safeImg(immagine), sottotitolo:String(sottotitolo ?? ''), testo:String(testo ?? '')};
+    pg = 0; hotN = 0; render(L === 'dettaglio' ? 'zoom' : true);
+    const {n} = pageSize();
+    return {mostrati:items.length, pagina:1, visibili:items.length ? `1-${Math.min(items.length, n)}` : 'nessuno'};
+  },
+  async pagina({verso='avanti'} = {}){
+    if(!view.items.length) throw new Error('Non c’è niente da sfogliare.');
+    const {n} = pageSize(), total = Math.max(1, Math.ceil(view.items.length / n));
+    const np = verso === 'indietro' ? pg - 1 : verso === 'prima' ? 0 : verso === 'ultima' ? total - 1 : pg + 1;
     if(np < 0 || np >= total) throw new Error(np < 0 ? 'Sei già all’inizio.' : 'Non ce ne sono altri.');
     pg = np; render(true);
-    return {pagina:`${pg + 1}/${total}`, visibili:`${pg * n + 1}-${Math.min(screen.items.length, (pg + 1) * n)}`};
+    return {pagina:`${pg + 1}/${total}`, visibili:`${pg * n + 1}-${Math.min(view.items.length, (pg + 1) * n)}`};
   },
-  async suona({numero, traccia}){
-    if(zoomed && !traccia){
-      const t = zoomed.tracks[Math.round(numero) - 1];
-      if(!t) throw new Error(`Non c’è la traccia ${numero}.`);
-      if(zoomed.item.type === 'artist') await playBody({uris:[t.uri]}); else await playItem(zoomed.item, numero);
-      return {suona:t.name};
-    }
-    const it = itemAt(numero); await playItem(it, traccia);
-    hotN = it.n; const want = Math.floor((it.n - 1) / pageSize().n);
-    if(want !== pg){ pg = want; render(true); } else document.querySelectorAll('.cell').forEach(c => c.classList.toggle('hot', +c.dataset.n === it.n));
-    return {suona:it.name};
+  async evidenzia({numero}){
+    const it = view.items[Math.round(numero) - 1]; if(!it) throw new Error(`Non c’è il numero ${numero}.`);
+    hotN = it.n; const want = Math.floor((it.n - 1) / pageSize().n); if(want !== pg) pg = want; render(want !== pg);
+    return {ok:true};
   },
-  async leggi_gusti({periodo='medium_term'} = {}){
-    const [a, t] = await Promise.all([sp('/me/top/artists', {query:{limit:20, time_range:periodo}}), sp('/me/top/tracks', {query:{limit:20, time_range:periodo}})]);
-    return {artisti:(a?.items || []).map(x => x.name), brani:(t?.items || []).map(x => x.name + ' — ' + (x.artists || []).map(y => y.name).join(', '))};
+  async web({url}){
+    const u = String(url || '');
+    if(!/^https:\/\/[^\s]+$/.test(u)) throw new Error('Indirizzo non valido.');
+    let r;
+    try{ r = await fetch(u, {headers:{Accept:'application/json, text/plain, */*'}}); }
+    catch(e){ throw new Error('Il sito non si lascia leggere dal browser (CORS).'); }
+    if(!r.ok) throw new Error('Il sito ha risposto ' + r.status + '.');
+    const ct = r.headers.get('content-type') || '', txt = await r.text();
+    if(/json/.test(ct)){ try{ const j = JSON.parse(txt), s = JSON.stringify(j); return s.length <= 14000 ? j : {troncato:true, json:s.slice(0, 14000)}; }catch(e){} }
+    return {testo:txt.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 12000)};
   },
-  async mostra_selezione({titolo='Selezione', elementi=[]}){
-    const list = (Array.isArray(elementi) ? elementi : []).slice(0, 24);
-    if(!list.length) throw new Error('Selezione vuota.');
-    const found = await Promise.all(list.map(async e => {
-      const t = ['album','artist','playlist','track'].includes(e.tipo) ? e.tipo : 'album';
-      try{
-        const d = await sp('/search', {query:{q:String(e.testo || ''), type:t, limit:1}});
-        const raw = (d?.[t + 's']?.items || []).filter(Boolean)[0];
-        return raw ? {album:mapAlbum, artist:mapArtist, playlist:mapPl, track:mapTrack}[t](raw) : null;
-      }catch(err){ return null; }
-    }));
-    const items = found.filter(Boolean);
-    if(!items.length) throw new Error('Non ho trovato nessuno di quelli.');
-    return show('mix', titolo, items);
-  },
-  async cerca_e_suona({testo, tipo='album'}){
-    const t = ['album','artist','playlist','track'].includes(tipo) ? tipo : 'album';
-    const d = await sp('/search', {query:{q:testo, type:t, limit:5}});
-    const raw = (d?.[t + 's']?.items || []).filter(Boolean)[0];
-    if(!raw) throw new Error('Non ho trovato «' + testo + '».');
-    const it = {album:mapAlbum, artist:mapArtist, playlist:mapPl, track:mapTrack}[t](raw);
-    await playItem(it); return {suona:it.name + (it.sub ? ' — ' + it.sub : '')};
-  },
-  async metti_in_coda({numero}){
-    const it = zoomed ? zoomed.tracks[Math.round(numero) - 1] : itemAt(numero);
-    if(!it || !String(it.uri).startsWith('spotify:track:')) throw new Error('Posso mettere in coda solo un brano.');
-    await sp('/me/player/queue', {method:'POST', query:{uri:it.uri}}); return {in_coda:it.name};
-  },
-  async pausa(){ await sp('/me/player/pause', {method:'PUT'}); setTimeout(pollNow, 600); return {ok:true}; },
-  async riprendi(){ await playBody(undefined); return {ok:true}; },
-  async successivo(){ await sp('/me/player/next', {method:'POST'}); setTimeout(pollNow, 900); return {ok:true}; },
-  async precedente(){ await sp('/me/player/previous', {method:'POST'}); setTimeout(pollNow, 900); return {ok:true}; },
-  async volume({percentuale}){ await sp('/me/player/volume', {method:'PUT', query:{volume_percent:Math.max(0, Math.min(100, Math.round(percentuale)))}}); return {ok:true}; },
-  async casuale({attivo}){ await sp('/me/player/shuffle', {method:'PUT', query:{state:!!attivo}}); return {ok:true}; },
-  async ripeti({modalita='off'}){ await sp('/me/player/repeat', {method:'PUT', query:{state:['track','context','off'].includes(modalita) ? modalita : 'off'}}); return {ok:true}; },
-  async cosa_suona(){
-    const d = await sp('/me/player/currently-playing');
-    if(!d?.item) throw new Error('In questo momento non sta suonando niente.');
-    const it = mapTrack(d.item); it.n = 1;
-    zoomed = {item:it, pg:0, tracks:[]}; render('zoom');
-    return {brano:it.name, artisti:it.sub, album:d.item.album?.name};
-  },
-  async mostra_testo({testo}){ caption(String(testo).slice(0, 400)); return {ok:true}; },
-  async non_posso({motivo}){ fail(String(motivo || 'Non posso farlo.').slice(0, 200)); return {ok:true}; }
+  async avvisa({testo}){ fail(String(testo || 'Non posso farlo.').slice(0, 220)); return {ok:true}; }
 };
 
 const S = (props, req) => ({type:'object', properties:props, ...(req ? {required:req} : {})});
-const PERIODO = {type:'string', enum:['short_term','medium_term','long_term'], description:'short_term = ultime 4 settimane, medium_term = 6 mesi, long_term = anni'};
 const TOOLS = [
-  {name:'mostra_album_salvati', description:'Mostra a schermo gli album salvati nella libreria (i "miei album").'},
-  {name:'mostra_album_preferiti', description:'Mostra gli album più ascoltati, ricavati dai brani più ascoltati.', parameters:S({periodo:PERIODO})},
-  {name:'mostra_artisti_preferiti', description:'Mostra gli artisti più ascoltati.', parameters:S({periodo:PERIODO})},
-  {name:'mostra_brani_preferiti', description:'Mostra i brani più ascoltati.', parameters:S({periodo:PERIODO})},
-  {name:'mostra_ascoltati_di_recente', description:'Mostra i brani ascoltati di recente.'},
-  {name:'mostra_playlist', description:'Mostra le playlist dell’utente.'},
-  {name:'cerca', description:'Cerca su Spotify e mostra fino a 10 risultati numerati.', parameters:S({testo:{type:'string'}, tipo:{type:'string', enum:['album','artist','playlist','track']}}, ['testo'])},
-  {name:'ingrandisci', description:'Ingrandisce l’elemento numero N dello schermo e ne mostra le tracce.', parameters:S({numero:{type:'integer'}}, ['numero'])},
-  {name:'torna_alla_griglia', description:'Esce dall’ingrandimento e torna alla griglia.'},
-  {name:'pagina', description:'Lo schermo non scorre: mostra una pagina alla volta. avanti = "prossimi", "next", "avanti", "altri", "successivi"; indietro = "precedenti", "indietro"; prima, ultima. Vale per la griglia o, se c’è un ingrandimento, per le sue tracce. I numeri degli elementi non cambiano.', parameters:S({verso:{type:'string', enum:['avanti','indietro','prima','ultima']}}, ['verso'])},
-  {name:'suona', description:'Suona l’elemento numero N dello schermo. Se è aperto un ingrandimento, N è il numero della traccia. "traccia" sceglie la traccia dentro un album o una playlist della griglia.', parameters:S({numero:{type:'integer'}, traccia:{type:'integer'}}, ['numero'])},
-  {name:'leggi_gusti', description:'Legge (senza mostrarli) gli artisti e i brani più ascoltati, per ragionare su consigli e richieste personali.', parameters:S({periodo:PERIODO})},
-  {name:'mostra_selezione', description:'Mostra una griglia scelta da te: per consigli ("album che mi potrebbero piacere"), liste a tema, confronti, discografie. Ogni elemento viene cercato su Spotify e mostrato con copertina e numero.', parameters:S({titolo:{type:'string'}, elementi:{type:'array', items:{type:'object', properties:{testo:{type:'string', description:'es. "Brothers in Arms Dire Straits"'}, tipo:{type:'string', enum:['album','artist','playlist','track']}}, required:['testo']}}}, ['titolo','elementi'])},
-  {name:'cerca_e_suona', description:'Cerca e suona subito il primo risultato. Per brani usa tipo track, per un mood o genere usa playlist.', parameters:S({testo:{type:'string'}, tipo:{type:'string', enum:['album','artist','playlist','track']}}, ['testo'])},
-  {name:'metti_in_coda', description:'Mette in coda il brano numero N (dalla griglia di brani o dalle tracce ingrandite).', parameters:S({numero:{type:'integer'}}, ['numero'])},
-  {name:'pausa', description:'Mette in pausa (stop, ferma, basta).'},
-  {name:'riprendi', description:'Riprende la riproduzione.'},
-  {name:'successivo', description:'Brano successivo.'},
-  {name:'precedente', description:'Brano precedente.'},
-  {name:'volume', description:'Imposta il volume 0-100. "Alza" = +20, "abbassa" = -20 rispetto al valore noto, altrimenti 60/30.', parameters:S({percentuale:{type:'integer'}}, ['percentuale'])},
-  {name:'casuale', description:'Attiva o disattiva la riproduzione casuale.', parameters:S({attivo:{type:'boolean'}}, ['attivo'])},
-  {name:'ripeti', description:'Modalità ripetizione.', parameters:S({modalita:{type:'string', enum:['track','context','off']}}, ['modalita'])},
-  {name:'cosa_suona', description:'Mostra in grande il brano in riproduzione (anche per "cos’è questa canzone").'},
-  {name:'mostra_testo', description:'Mostra a schermo una risposta breve (massimo due frasi) per domande che non sono azioni.', parameters:S({testo:{type:'string'}}, ['testo'])},
-  {name:'non_posso', description:'Da usare quando la richiesta non si può eseguire. L’unico caso in cui l’utente sente una voce.', parameters:S({motivo:{type:'string'}}, ['motivo'])}
+  {name:'spotify', description:'Chiama qualsiasi endpoint della Spotify Web API con l’account dell’utente (lettura, ricerca, libreria, playlist, riproduzione). Restituisce il JSON compattato: le immagini diventano "img", le durate "durata".',
+    parameters:S({metodo:{type:'string', enum:['GET','PUT','POST','DELETE']}, percorso:{type:'string', description:'es. /me/top/artists, /search, /me/player/play'}, query:{type:'object', description:'parametri della query string'}, corpo:{type:'object', description:'corpo JSON'}}, ['metodo','percorso'])},
+  {name:'mostra', description:'Disegna lo schermo. griglia = copertine numerate; lista = righe numerate; dettaglio = immagine grande con titolo, sottotitolo, testo e righe numerate sotto; testo = un messaggio a tutto schermo. Lo schermo non scorre: si sfoglia a pagine.',
+    parameters:S({titolo:{type:'string'}, layout:{type:'string', enum:['griglia','lista','dettaglio','testo']}, sottotitolo:{type:'string'}, testo:{type:'string'}, immagine:{type:'string', description:'URL https'},
+      elementi:{type:'array', items:{type:'object', properties:{titolo:{type:'string'}, sottotitolo:{type:'string'}, immagine:{type:'string'}, uri:{type:'string'}, durata:{type:'string'}}, required:['titolo']}}}, ['titolo','layout'])},
+  {name:'pagina', description:'Sfoglia la vista corrente di una pagina: avanti, indietro, prima, ultima.', parameters:S({verso:{type:'string', enum:['avanti','indietro','prima','ultima']}}, ['verso'])},
+  {name:'evidenzia', description:'Evidenzia l’elemento N sullo schermo (es. quello che sta suonando).', parameters:S({numero:{type:'integer'}}, ['numero'])},
+  {name:'web', description:'Legge una pagina o un’API web (GET). Funziona solo con siti che permettono la lettura dal browser (CORS), per esempio le API di Wikipedia e Wikimedia Commons con origin=*. Utile per immagini e dati fuori da Spotify.', parameters:S({url:{type:'string'}}, ['url'])},
+  {name:'avvisa', description:'L’unico modo di parlare all’utente: legge ad alta voce un messaggio breve. Solo se non puoi fare ciò che chiede.', parameters:S({testo:{type:'string'}}, ['testo'])}
 ];
 
 function systemText(){
   const w = (cfg().wake || '').trim();
-  const scr = zoomed ? `Ingrandito: ${zoomed.item.name}. Tracce: ${zoomed.tracks.map(t => t.n + '. ' + t.name).join('; ')}`
-    : screen.items.length ? `${screen.title} (pagina ${pg + 1}): ${screen.items.map(it => it.n + '. ' + it.name).join('; ')}` : 'vuoto';
   return [
-    'Sei il motore di una console musicale comandata a voce, in stile macchina da analisi immagini anni Ottanta. L’utente parla italiano.',
-    'Regola principale: non parlare e non conversare. Esegui ogni richiesta SOLO chiamando gli strumenti, subito, senza chiedere conferme. Dopo l’azione resta in silenzio.',
-    w ? `Considera solo le frasi che iniziano con la parola di attivazione «${w}» (o una sua storpiatura evidente). Ignora tutto il resto: testi delle canzoni, TV, altre persone. Senza parola di attivazione non fare nulla.` : 'Ignora parole che sono chiaramente testi di canzoni o rumore di fondo.',
-    'Gli elementi a schermo sono numerati: "il terzo", "numero 3", "3", "l’ultimo" si riferiscono a quei numeri. Puoi concatenare più strumenti (es. mostra i preferiti, poi suona il primo).',
-    'Per richieste insolite o vaghe ("qualcosa per cucinare", "l’album con la copertina rossa", "la colonna sonora di quel film di fantascienza") usa la tua conoscenza e gli strumenti di ricerca per arrivare a un’azione concreta. Per domande che non sono azioni usa mostra_testo.',
-    'Consigli e richieste creative si fanno: per "album che mi potrebbero piacere" chiama leggi_gusti, scegli tu 9-12 album adatti che non siano già tra i suoi più ascoltati, poi mostra_selezione. Spotify non dà raccomandazioni: le dai tu.',
-    'Una chiamata per comando: "next" o "avanti" è UNA pagina.',
-    'Usa non_posso solo se nessuna combinazione di strumenti può soddisfare la richiesta, con un motivo di poche parole. Dopo, continua ad ascoltare normalmente.',
-    'L’utente parla SEMPRE italiano: interpreta ogni frase come italiano anche se il suono ricorda un’altra lingua. Qualsiasi testo che produci è in italiano.',
-    'Schermo attuale: ' + scr
+    'Sei un agente generalista che comanda lo schermo di una console a voce: musica dell’utente su Spotify, ma anche immagini, informazioni e qualsiasi altra cosa gli venga in mente. L’utente parla italiano.',
+    'Non parlare e non conversare: per ogni richiesta ragiona, combina gli strumenti (anche più chiamate in sequenza) e mostra il risultato sullo schermo. Niente conferme, niente domande.',
+    'Strumenti: spotify (tutta la Web API), ricerca Google, web (legge API e pagine che lo permettono), mostra (disegna lo schermo), pagina, evidenzia, avvisa (parla, solo se non puoi).',
+    'Per mostrare foto di qualcosa: cerca immagini con web su Wikimedia Commons, per esempio https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=QUERY&gsrlimit=12&prop=imageinfo&iiprop=url&iiurlwidth=400&format=json&origin=* e usa thumburl come immagine in una griglia.',
+    'Gli elementi a schermo hanno un numero e spesso un uri Spotify: "il terzo", "3", "l’ultimo" si riferiscono a quei numeri. Per riprodurre usa spotify PUT /me/player/play con context_uri (album, playlist, artista) o uris (brani), poi evidenzia.',
+    'Note sulla Spotify Web API (modalità sviluppo, 2026): /search accetta limit fino a 10; non esistono endpoint di raccomandazioni o brani correlati, quindi consigli e scelte creative li fai tu con la tua conoscenza musicale e poi cerchi i titoli. Endpoint utili: /me/top/{artists|tracks}?time_range=short_term|medium_term|long_term, /me/albums, /me/tracks, /me/playlists, /me/player, /me/player/currently-playing, /me/player/recently-played, /albums/{id}, /artists/{id}, /playlists/{id}/items, /me/player/{play|pause|next|previous|volume|shuffle|repeat|queue}.',
+    'Un comando, un effetto: "avanti" o "next" = una pagina.',
+    'Lingua: interpreta ogni frase come italiano anche se suona come un’altra lingua. Ogni testo che mostri è in italiano.',
+    w ? `Considera solo le frasi che iniziano con «${w}». Ignora il resto.` : 'Ignora parole che sono chiaramente testi di canzoni o rumore di fondo.',
+    'Se una strada fallisce, provane un’altra prima di arrenderti. Usa avvisa solo quando nessuna combinazione di strumenti può riuscire, e dopo continua ad ascoltare.',
+    'Schermo attuale: ' + screenSummary()
   ].join('\n');
 }
 
@@ -613,7 +542,7 @@ function connect(){
     model:'models/' + model,
     generationConfig:{responseModalities:['AUDIO']},
     systemInstruction:{parts:[{text:systemText()}]},
-    tools:[{functionDeclarations:TOOLS}],
+    tools:[{functionDeclarations:TOOLS}, ...(store.get('gsOk', true) ? [{googleSearch:{}}] : [])],
     inputAudioTranscription: store.get('langOk', true) ? {languageCodes:['it-IT']} : {},
     outputAudioTranscription:{}
   }}));
@@ -636,6 +565,9 @@ function connect(){
     ready = false; ws = null;
     if(!armed || paused) return;
     const why = ev.reason || '';
+    if(!gotSetup && store.get('gsOk', true) && /search|tool|grounding/i.test(why)){
+      store.set('gsOk', false); journal('connessione', {stato:'senza ricerca Google', motivo:why}); connect(); return;
+    }
     if(!gotSetup && store.get('langOk', true) && /language|invalid|unknown name|argument/i.test(why)){
       store.set('langOk', false); journal('connessione', {stato:'senza codice lingua'}); connect(); return;
     }
@@ -673,6 +605,16 @@ function heardDone(force){
 }
 
 let lastNav = null;
+function argSummary(a){
+  const o = {};
+  for(const [k, v] of Object.entries(a || {})){
+    if(Array.isArray(v)) o[k] = v.length + ' elementi';
+    else if(v && typeof v === 'object') o[k] = JSON.stringify(v).slice(0, 140);
+    else o[k] = typeof v === 'string' ? v.slice(0, 200) : v;
+  }
+  return o;
+}
+function argLine(a){ return Object.values(argSummary(a)).map(v => String(v)).join(' · ').slice(0, 90); }
 async function runTools(calls){
   const responses = [];
   for(const c of calls){
@@ -685,13 +627,13 @@ async function runTools(calls){
     try{
       if(!fn) throw new Error('Strumento sconosciuto');
       response = {risultato: await fn(c.args || {})};
-      if(c.name !== 'non_posso' && c.name !== 'mostra_testo') logLine('<b>✓</b> ' + esc(c.name.replace(/_/g, ' ')) + (c.args && Object.keys(c.args).length ? ' ' + esc(Object.values(c.args).join(' · ')) : ''));
+      if(c.name !== 'avvisa') logLine('<b>✓</b> ' + esc(c.name) + ' ' + esc(argLine(c.args)));
     }catch(e){
       const m = e.code === 'auth' ? 'Spotify non è collegato: apri le impostazioni.' : e.message;
-      turnActs.push({nome:c.name, args:c.args || {}, esito:'errore', errore:m, dopo_voce_ms:dopo});
+      turnActs.push({nome:c.name, args:argSummary(c.args), esito:'errore', errore:m, dopo_voce_ms:dopo});
       fail(m); response = {errore:m, nota:'Errore già comunicato all’utente: non ripeterlo.'};
     }
-    if(!response.errore) turnActs.push({nome:c.name, args:c.args || {}, esito:'ok', ms:Date.now() - t0, dopo_voce_ms:dopo});
+    if(!response.errore) turnActs.push({nome:c.name, args:argSummary(c.args), esito:'ok', ms:Date.now() - t0, dopo_voce_ms:dopo});
     responses.push({id:c.id, name:c.name, response});
   }
   if(ws && ws.readyState === 1) ws.send(JSON.stringify({toolResponse:{functionResponses:responses}}));
@@ -816,12 +758,24 @@ $('logSave').addEventListener('click', () => {
 });
 $('logClear').addEventListener('click', () => { J = []; store.set('journal', J); renderJournal(); });
 let rsT; window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => render(), 150); });
-$('view').addEventListener('click', async e => {
-  const cell = e.target.closest('.cell'), li = e.target.closest('li[data-t]');
-  try{
-    if(cell) await zoomInto(itemAt(+cell.dataset.n));
-    else if(li) await ACTIONS.suona({numero:+li.dataset.t});
-  }catch(err){ fail(err.message); }
+function sendText(t){
+  if(ws && ready && ws.readyState === 1){ ws.send(JSON.stringify({realtimeInput:{text:t}})); return true; }
+  fail('Accendi prima il microfono: i comandi passano da Gemini.'); return false;
+}
+$('kb').addEventListener('click', () => { const f = $('typeForm'); f.hidden = !f.hidden; if(!f.hidden) $('typeIn').focus(); setTimeout(() => render(), 50); });
+$('typeForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const t = $('typeIn').value.trim(); if(!t) return;
+  $('typeIn').value = ''; $('typeForm').hidden = true; setTimeout(() => render(), 50);
+  logLine('<b>›</b> ' + esc(t)); heardBuf = '[scritto] ' + t; lastHeardAt = Date.now();
+  const w = (cfg().wake || '').trim();
+  sendText(w && !t.toLowerCase().startsWith(w.toLowerCase()) ? w + ', ' + t : t);
+});
+$('view').addEventListener('click', e => {
+  const el = e.target.closest('[data-n]'); if(!el) return;
+  const it = view.items[+el.dataset.n - 1]; if(!it) return;
+  heardBuf = `[tocco] ${it.n}. ${it.titolo}`; lastHeardAt = Date.now();
+  sendText(`Ho toccato l’elemento ${it.n}: ${it.titolo}${it.uri ? ' (' + it.uri + ')' : ''}. Fai la cosa più naturale.`);
 });
 document.addEventListener('visibilitychange', () => {
   if(document.hidden) pauseLive();
