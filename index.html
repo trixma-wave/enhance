@@ -160,6 +160,11 @@ button,input,select{font:inherit;color:inherit}
       <small>Se non si connette, prova gemini-3.1-flash-live-preview.</small></label>
     <label class="f"><span>Parola di attivazione (vuota = ascolta tutto)</span><input id="wake" autocapitalize="off" spellcheck="false">
       <small>Con la musica accesa sullo stesso telefono è meglio averla, così le canzoni non diventano comandi.</small></label>
+    <div class="f"><span>Registro d’uso (resta solo su questo telefono)</span>
+      <div class="mono" id="logInfo" style="font-size:12px;color:var(--dim)"></div>
+      <div class="row" style="margin-top:8px"><button class="btn" id="logCopy" type="button">Copia registro</button><button class="btn" id="logSave" type="button">Scarica</button><button class="btn" id="logClear" type="button">Svuota</button></div>
+      <ol class="mono" id="logList" style="font-size:11.5px;color:var(--dim);padding-left:18px;margin:10px 0 0;max-height:180px;overflow-y:auto"></ol>
+    </div>
     <div class="row"><button class="btn pri" id="saveSet" type="button">Salva</button><button class="btn" id="closeSet" type="button">Chiudi</button></div>
   </div>
 </div>
@@ -195,7 +200,28 @@ function logLine(html){ $('log').innerHTML = html; }
 function speak(text){
   try{ const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; u.rate = 1.05; speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){}
 }
-function fail(msg){ caption(msg, true); speak(msg); logLine('<b>✕</b> ' + esc(msg)); }
+function fail(msg){ caption(msg, true); speak(msg); logLine('<b>✕</b> ' + esc(msg)); journal('errore', {msg}); }
+
+/* ---------- usage journal (local only) ---------- */
+const JMAX = 3000;
+let J = store.get('journal', []);
+if(!Array.isArray(J)) J = [];
+let jTimer;
+function journal(tipo, dati){
+  const d = new Date(), pad = n => String(n).padStart(2,'0');
+  const t = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  J.push({t, tipo, ...dati});
+  if(J.length > JMAX) J = J.slice(-JMAX);
+  clearTimeout(jTimer); jTimer = setTimeout(() => store.set('journal', J), 400);
+}
+function journalText(){ return J.map(e => JSON.stringify(e)).join('\n'); }
+function renderJournal(){
+  $('logInfo').textContent = J.length ? `${J.length} eventi · dal ${J[0].t}` : 'Ancora vuoto.';
+  $('logList').innerHTML = J.slice(-25).reverse().map(e => {
+    const {t, tipo, ...rest} = e;
+    return `<li>${esc(t.slice(11))} ${esc(tipo)} ${esc(JSON.stringify(rest)).slice(0, 160)}</li>`;
+  }).join('');
+}
 
 /* ---------- Spotify auth (PKCE) ---------- */
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -435,19 +461,25 @@ function connect(){
     generationConfig:{responseModalities:['AUDIO']},
     systemInstruction:{parts:[{text:systemText()}]},
     tools:[{functionDeclarations:TOOLS}],
-    inputAudioTranscription:{}
+    inputAudioTranscription:{},
+    outputAudioTranscription:{}
   }}));
   ws.onmessage = async ev => {
     let msg; try{ msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); }catch(e){ return; }
+    if(msg.setupComplete){ journal('connessione', {stato:'pronta', modello:cfg().model}); }
     if(msg.setupComplete){ ready = true; setStatus('In ascolto' + (cfg().wake ? ' · «' + cfg().wake + '»' : ''), 'on'); }
+    const spoke = msg.serverContent?.outputTranscription?.text;
+    if(spoke) modelBuf += spoke;
     const said = msg.serverContent?.inputTranscription?.text;
     if(said) heard(said);
     if(msg.serverContent?.turnComplete) heardDone();
     if(msg.toolCall?.functionCalls) runTools(msg.toolCall.functionCalls);
+    if(msg.goAway) journal('connessione', {stato:'rinnovo'});
     if(msg.goAway) setStatus('Rinnovo sessione…', 'wait');
   };
   ws.onerror = () => {};
   ws.onclose = ev => {
+    heardDone(); journal('connessione', {stato:'chiusa', codice:ev.code, motivo:ev.reason || ''});
     ready = false; ws = null;
     if(!armed) return;
     if(ev.code === 1008 || ev.code === 1007 || /key|model|not found|permission|quota/i.test(ev.reason || '')){
@@ -458,22 +490,29 @@ function connect(){
   };
 }
 let heardBuf = '';
-function heard(t){ heardBuf += t; logLine('<b>›</b> ' + esc(heardBuf.trim())); }
-function heardDone(){ heardBuf = ''; }
+let modelBuf = '', turnActs = [], lastHeardAt = 0;
+function heard(t){ heardBuf += t; lastHeardAt = Date.now(); logLine('<b>›</b> ' + esc(heardBuf.trim())); }
+function heardDone(){
+  const detto = heardBuf.trim(), risposta = modelBuf.trim();
+  if(detto || turnActs.length || risposta) journal('turno', {detto, azioni:turnActs, ...(risposta ? {modello_ha_detto:risposta} : {}), ...(!turnActs.length && detto ? {nessuna_azione:true} : {})});
+  heardBuf = ''; modelBuf = ''; turnActs = [];
+}
 
 async function runTools(calls){
   const responses = [];
   for(const c of calls){
     const fn = ACTIONS[c.name];
-    let response;
+    let response; const t0 = Date.now(), dopo = lastHeardAt ? t0 - lastHeardAt : null;
     try{
       if(!fn) throw new Error('Strumento sconosciuto');
       response = {risultato: await fn(c.args || {})};
       if(c.name !== 'non_posso' && c.name !== 'mostra_testo') logLine('<b>✓</b> ' + esc(c.name.replace(/_/g, ' ')) + (c.args && Object.keys(c.args).length ? ' ' + esc(Object.values(c.args).join(' · ')) : ''));
     }catch(e){
       const m = e.code === 'auth' ? 'Spotify non è collegato: apri le impostazioni.' : e.message;
+      turnActs.push({nome:c.name, args:c.args || {}, esito:'errore', errore:m, dopo_voce_ms:dopo});
       fail(m); response = {errore:m, nota:'Errore già comunicato all’utente: non ripeterlo.'};
     }
+    if(!response.errore) turnActs.push({nome:c.name, args:c.args || {}, esito:'ok', ms:Date.now() - t0, dopo_voce_ms:dopo});
     responses.push({id:c.id, name:c.name, response});
   }
   if(ws && ws.readyState === 1) ws.send(JSON.stringify({toolResponse:{functionResponses:responses}}));
@@ -525,14 +564,14 @@ async function arm(){
   armed = true; $('arm').classList.add('on'); $('arm').setAttribute('aria-pressed', 'true'); $('armTxt').textContent = 'LIVE';
   try{ await startMic(); }
   catch(e){ fail('Non ho accesso al microfono.'); disarm(); return; }
-  keepAwake(); connect();
+  journal('microfono', {stato:'acceso'}); keepAwake(); connect();
 }
 function disarm(){
   armed = false; clearTimeout(reconnectT);
   $('arm').classList.remove('on'); $('arm').setAttribute('aria-pressed', 'false'); $('armTxt').textContent = 'ACCENDI';
   stopMic(); try{ ws && ws.close(); }catch(e){} ws = null; ready = false;
   try{ wakeLock && wakeLock.release(); }catch(e){} wakeLock = null;
-  setStatus('Spento');
+  heardDone(); setStatus('Spento'); journal('microfono', {stato:'spento'});
 }
 
 /* ---------- now playing ---------- */
@@ -555,7 +594,7 @@ function openSet(){
   const c = cfg();
   $('redir').textContent = REDIRECT; $('cid').value = c.cid; $('gkey').value = c.gkey; $('gmodel').value = c.model; $('wake').value = c.wake;
   $('spState').innerHTML = store.get('tok', null) ? '<span class="ok">collegato</span>' : '<span class="bad">non collegato</span>';
-  $('sheet').classList.add('show');
+  renderJournal(); $('sheet').classList.add('show');
 }
 function saveSet(){
   store.set('cid', $('cid').value.trim()); store.set('gkey', $('gkey').value.trim());
@@ -571,10 +610,16 @@ $('login').addEventListener('click', () => { saveSet(); login(); });
 $('logout').addEventListener('click', () => { store.del('tok'); openSet(); });
 $('copyRedir').addEventListener('click', async () => { try{ await navigator.clipboard.writeText(REDIRECT); $('copyRedir').textContent = 'Copiato'; }catch(e){ $('copyRedir').textContent = 'Seleziona e copia'; } });
 $('arm').addEventListener('click', () => armed ? disarm() : arm());
+$('logCopy').addEventListener('click', async () => { try{ await navigator.clipboard.writeText(journalText()); $('logCopy').textContent = 'Copiato'; }catch(e){ $('logCopy').textContent = 'Non riuscito'; } setTimeout(() => $('logCopy').textContent = 'Copia registro', 2000); });
+$('logSave').addEventListener('click', () => {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([journalText()], {type:'application/x-ndjson'}));
+  a.download = 'enhance-registro-' + (J.at(-1)?.t || '').slice(0,10) + '.jsonl'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+});
+$('logClear').addEventListener('click', () => { J = []; store.set('journal', J); renderJournal(); });
 $('typeForm').addEventListener('submit', e => {
   e.preventDefault();
   const t = $('typeIn').value.trim(); if(!t) return;
-  $('typeIn').value = ''; logLine('<b>›</b> ' + esc(t));
+  $('typeIn').value = ''; logLine('<b>›</b> ' + esc(t)); heardBuf = '[scritto] ' + t; lastHeardAt = Date.now();
   const w = (cfg().wake || '').trim();
   const text = w && !t.toLowerCase().startsWith(w.toLowerCase()) ? w + ', ' + t : t;
   if(ws && ready && ws.readyState === 1) ws.send(JSON.stringify({realtimeInput:{text}}));
