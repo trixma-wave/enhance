@@ -180,7 +180,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private';
 const cfg = () => ({
-  cid: store.get('cid',''), gkey: store.get('gkey',''),
+  cid: store.get('cid','') || '8caba5ea5a5b470f86e5db9d27aa250f', gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','computer')
 });
 
