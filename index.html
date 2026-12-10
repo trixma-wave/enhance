@@ -398,6 +398,17 @@ const ACTIONS = {
   },
   async ingrandisci({numero}){ return zoomInto(itemAt(numero)); },
   async torna_alla_griglia(){ zoomed = null; render(); return {ok:true}; },
+  async scorri({direzione='giu'} = {}){
+    const v = $('view'), h = v.clientHeight * 0.85;
+    if(direzione === 'su') v.scrollBy({top:-h, behavior:'smooth'});
+    else if(direzione === 'inizio') v.scrollTo({top:0, behavior:'smooth'});
+    else if(direzione === 'fine') v.scrollTo({top:v.scrollHeight, behavior:'smooth'});
+    else v.scrollBy({top:h, behavior:'smooth'});
+    await new Promise(r => setTimeout(r, 450));
+    const box = v.getBoundingClientRect();
+    const vis = [...v.querySelectorAll('.cell,li[data-t]')].filter(el => { const b = el.getBoundingClientRect(); return b.bottom > box.top + 20 && b.top < box.bottom - 20; }).map(el => +(el.dataset.n || el.dataset.t));
+    return {visibili: vis.length ? `${Math.min(...vis)}-${Math.max(...vis)}` : 'nessuno'};
+  },
   async suona({numero, traccia}){
     if(zoomed && !traccia){
       const t = zoomed.tracks[Math.round(numero) - 1];
@@ -452,6 +463,7 @@ const TOOLS = [
   {name:'cerca', description:'Cerca su Spotify e mostra fino a 10 risultati numerati.', parameters:S({testo:{type:'string'}, tipo:{type:'string', enum:['album','artist','playlist','track']}}, ['testo'])},
   {name:'ingrandisci', description:'Ingrandisce l’elemento numero N dello schermo e ne mostra le tracce.', parameters:S({numero:{type:'integer'}}, ['numero'])},
   {name:'torna_alla_griglia', description:'Esce dall’ingrandimento e torna alla griglia.'},
+  {name:'scorri', description:'Scorre lo schermo. giu = "mostrami i prossimi/successivi/altri", su = "torna su/i precedenti", inizio, fine. I numeri degli elementi non cambiano.', parameters:S({direzione:{type:'string', enum:['giu','su','inizio','fine']}}, ['direzione'])},
   {name:'suona', description:'Suona l’elemento numero N dello schermo. Se è aperto un ingrandimento, N è il numero della traccia. "traccia" sceglie la traccia dentro un album o una playlist della griglia.', parameters:S({numero:{type:'integer'}, traccia:{type:'integer'}}, ['numero'])},
   {name:'cerca_e_suona', description:'Cerca e suona subito il primo risultato. Per brani usa tipo track, per un mood o genere usa playlist.', parameters:S({testo:{type:'string'}, tipo:{type:'string', enum:['album','artist','playlist','track']}}, ['testo'])},
   {name:'metti_in_coda', description:'Mette in coda il brano numero N (dalla griglia di brani o dalle tracce ingrandite).', parameters:S({numero:{type:'integer'}}, ['numero'])},
@@ -478,6 +490,7 @@ function systemText(){
     'Gli elementi a schermo sono numerati: "il terzo", "numero 3", "3", "l’ultimo" si riferiscono a quei numeri. Puoi concatenare più strumenti (es. mostra i preferiti, poi suona il primo).',
     'Per richieste insolite o vaghe ("qualcosa per cucinare", "l’album con la copertina rossa", "la colonna sonora di quel film di fantascienza") usa la tua conoscenza e gli strumenti di ricerca per arrivare a un’azione concreta. Per domande che non sono azioni usa mostra_testo.',
     'Se proprio non puoi eseguire, chiama non_posso con un motivo di poche parole.',
+    'L’utente parla SEMPRE italiano: interpreta ogni frase come italiano anche se il suono ricorda un’altra lingua. Qualsiasi testo che produci è in italiano.',
     'Schermo attuale: ' + scr
   ].join('\n');
 }
@@ -490,19 +503,19 @@ function connect(){
   const {gkey, model} = cfg();
   if(!gkey){ fail('Manca la chiave API di Gemini.'); disarm(); return; }
   setStatus('Connessione…', 'wait');
-  ready = false;
+  ready = false; let gotSetup = false;
   ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + encodeURIComponent(gkey));
   ws.onopen = () => ws.send(JSON.stringify({setup:{
     model:'models/' + model,
     generationConfig:{responseModalities:['AUDIO']},
     systemInstruction:{parts:[{text:systemText()}]},
     tools:[{functionDeclarations:TOOLS}],
-    inputAudioTranscription:{},
+    inputAudioTranscription: store.get('langOk', true) ? {languageCodes:['it-IT']} : {},
     outputAudioTranscription:{}
   }}));
   ws.onmessage = async ev => {
     let msg; try{ msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); }catch(e){ return; }
-    if(msg.setupComplete){ journal('connessione', {stato:'pronta', modello:cfg().model}); }
+    if(msg.setupComplete){ gotSetup = true; journal('connessione', {stato:'pronta', modello:cfg().model, italiano:store.get('langOk', true)}); }
     if(msg.setupComplete){ ready = true; setStatus('In ascolto' + (cfg().wake ? ' · «' + cfg().wake + '»' : ''), 'on'); }
     const spoke = msg.serverContent?.outputTranscription?.text;
     if(spoke) modelBuf += spoke;
@@ -515,12 +528,17 @@ function connect(){
   };
   ws.onerror = () => {};
   ws.onclose = ev => {
-    heardDone(); journal('connessione', {stato:'chiusa', codice:ev.code, motivo:ev.reason || ''});
+    heardDone(true); journal('connessione', {stato:'chiusa', codice:ev.code, motivo:ev.reason || ''});
     ready = false; ws = null;
-    if(!armed) return;
-    if(ev.code === 1008 || ev.code === 1007 || /key|model|not found|permission|quota/i.test(ev.reason || '')){
-      fail('Gemini ha chiuso la connessione: ' + (ev.reason || 'codice ' + ev.code)); disarm(); return;
+    if(!armed || paused) return;
+    const why = ev.reason || '';
+    if(!gotSetup && store.get('langOk', true) && /language|invalid|unknown name|argument/i.test(why)){
+      store.set('langOk', false); journal('connessione', {stato:'senza codice lingua'}); connect(); return;
     }
+    if(/api key|api_key|not found|permission|quota|billing|unauthori[sz]ed|invalid/i.test(why)){
+      fail('Gemini ha chiuso la connessione: ' + (why || 'codice ' + ev.code)); disarm(); return;
+    }
+    if(document.hidden){ pauseLive(); return; }
     setStatus('Riconnessione…', 'wait');
     clearTimeout(reconnectT); reconnectT = setTimeout(() => armed && connect(), 1200);
   };
@@ -528,10 +546,25 @@ function connect(){
 let heardBuf = '';
 let modelBuf = '', turnActs = [], lastHeardAt = 0;
 function heard(t){ heardBuf += t; lastHeardAt = Date.now(); logLine('<b>›</b> ' + esc(heardBuf.trim())); }
-function heardDone(){
+let pending = null;
+function flushTurn(detto, azioni, risposta){
+  journal('turno', {detto, azioni, ...(risposta ? {modello_ha_detto:risposta} : {}), ...(!azioni.length && detto ? {nessuna_azione:true} : {})});
+}
+function heardDone(force){
   const detto = heardBuf.trim(), risposta = modelBuf.trim();
-  if(detto || turnActs.length || risposta) journal('turno', {detto, azioni:turnActs, ...(risposta ? {modello_ha_detto:risposta} : {}), ...(!turnActs.length && detto ? {nessuna_azione:true} : {})});
-  heardBuf = ''; modelBuf = ''; turnActs = [];
+  heardBuf = ''; modelBuf = '';
+  if(pending){
+    clearTimeout(pending.timer);
+    const p = pending; pending = null;
+    if(!detto){ flushTurn(p.detto, turnActs, [p.risposta, risposta].filter(Boolean).join(' ')); turnActs = []; return; }
+    flushTurn(p.detto, [], p.risposta);
+  }
+  if(detto && !turnActs.length && !force){
+    pending = {detto, risposta, timer:setTimeout(() => { if(pending){ const p = pending; pending = null; flushTurn(p.detto, turnActs, p.risposta); turnActs = []; } }, 3000)};
+    return;
+  }
+  if(detto || turnActs.length || risposta) flushTurn(detto, turnActs, risposta);
+  turnActs = [];
 }
 
 async function runTools(calls){
@@ -599,15 +632,33 @@ async function arm(){
   try{ speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(' '), {volume:0})); }catch(e){}
   armed = true; $('arm').classList.add('on'); $('arm').setAttribute('aria-pressed', 'true'); $('armTxt').textContent = 'LIVE';
   try{ await startMic(); }
-  catch(e){ fail('Non ho accesso al microfono.'); disarm(); return; }
+  catch(e){
+    journal('microfono', {stato:'errore', nome:e.name || '', dettaglio:String(e.message || '').slice(0, 120)});
+    fail(e.name === 'NotAllowedError' ? 'Microfono non consentito: abilitalo per Chrome nelle Impostazioni dell’iPhone, poi ricarica la pagina.' : 'Non ho accesso al microfono.');
+    disarm(); return;
+  }
   journal('microfono', {stato:'acceso'}); keepAwake(); connect();
 }
+let paused = false;
+function pauseLive(){
+  if(!armed || paused) return;
+  paused = true; clearTimeout(reconnectT);
+  stopMic(); try{ ws && ws.close(); }catch(e){} ws = null; ready = false;
+  setStatus('In pausa', 'wait'); journal('microfono', {stato:'pausa'});
+}
+async function resumeLive(){
+  if(!armed || !paused) return;
+  paused = false; setStatus('Riprendo…', 'wait');
+  try{ await startMic(); }
+  catch(e){ journal('microfono', {stato:'errore ripresa', nome:e.name || ''}); disarm(); caption('Tocca ACCENDI per riprendere.'); return; }
+  journal('microfono', {stato:'ripreso'}); keepAwake(); connect();
+}
 function disarm(){
-  armed = false; clearTimeout(reconnectT);
+  armed = false; paused = false; clearTimeout(reconnectT);
   $('arm').classList.remove('on'); $('arm').setAttribute('aria-pressed', 'false'); $('armTxt').textContent = 'ACCENDI';
   stopMic(); try{ ws && ws.close(); }catch(e){} ws = null; ready = false;
   try{ wakeLock && wakeLock.release(); }catch(e){} wakeLock = null;
-  heardDone(); setStatus('Spento'); journal('microfono', {stato:'spento'}); setTimeout(syncJournal, 800);
+  heardDone(true); setStatus('Spento'); journal('microfono', {stato:'spento'}); setTimeout(syncJournal, 800);
 }
 
 /* ---------- now playing ---------- */
@@ -670,7 +721,10 @@ $('view').addEventListener('click', async e => {
     else if(li) await ACTIONS.suona({numero:+li.dataset.t});
   }catch(err){ fail(err.message); }
 });
-document.addEventListener('visibilitychange', () => { if(!document.hidden){ keepAwake(); pollNow(); } });
+document.addEventListener('visibilitychange', () => {
+  if(document.hidden) pauseLive();
+  else { keepAwake(); pollNow(); resumeLive(); }
+});
 setInterval(pollNow, 6000);
 setInterval(syncJournal, 60000);
 document.addEventListener('visibilitychange', () => { if(document.hidden){ store.set('journal', J); store.set('jseq', jSeq); syncJournal(); } });
