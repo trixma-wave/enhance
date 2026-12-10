@@ -517,7 +517,7 @@ function systemText(){
   return [
     'Sei un agente generalista che comanda lo schermo di una console a voce: musica dell’utente su Spotify, ma anche immagini, informazioni e qualsiasi altra cosa gli venga in mente. L’utente parla italiano.',
     'Non parlare e non conversare: per ogni richiesta ragiona, combina gli strumenti (anche più chiamate in sequenza) e mostra il risultato sullo schermo. Niente conferme, niente domande.',
-    'Strumenti: spotify (tutta la Web API), ricerca Google, web (legge API e pagine che lo permettono), mostra (disegna lo schermo), pagina, evidenzia, avvisa (parla, solo se non puoi).',
+    'Strumenti: spotify (tutta la Web API), web (legge API e pagine che lo permettono), mostra (disegna lo schermo), pagina, evidenzia, avvisa (parla, solo se non puoi).',
     'Per mostrare foto di qualcosa: cerca immagini con web su Wikimedia Commons, per esempio https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=QUERY&gsrlimit=12&prop=imageinfo&iiprop=url&iiurlwidth=400&format=json&origin=* e usa thumburl come immagine in una griglia.',
     'Gli elementi a schermo hanno un numero e spesso un uri Spotify: "il terzo", "3", "l’ultimo" si riferiscono a quei numeri. Per riprodurre usa spotify PUT /me/player/play con context_uri (album, playlist, artista) o uris (brani), poi evidenzia.',
     'Note sulla Spotify Web API (modalità sviluppo, 2026): /search accetta limit fino a 10; non esistono endpoint di raccomandazioni o brani correlati, quindi consigli e scelte creative li fai tu con la tua conoscenza musicale e poi cerchi i titoli. Endpoint utili: /me/top/{artists|tracks}?time_range=short_term|medium_term|long_term, /me/albums, /me/tracks, /me/playlists, /me/player, /me/player/currently-playing, /me/player/recently-played, /albums/{id}, /artists/{id}, /playlists/{id}/items, /me/player/{play|pause|next|previous|volume|shuffle|repeat|queue}.',
@@ -554,6 +554,7 @@ let actx = null, stream = null, proc = null, wakeLock = null;
 
 /* each Live model has its own quota: if the chosen one is exhausted, fall back to the other for the rest of the day */
 const FALLBACK_MODEL = 'gemini-3.1-flash-live-preview';
+if(store.get('fbVer', 0) < 2){ store.del('fallback'); store.set('fbVer', 2); }
 function liveModel(){
   const f = store.get('fallback', null), today = new Date().toDateString();
   return f && f.day === today && f.from === cfg().model ? f.to : cfg().model;
@@ -568,7 +569,7 @@ function connect(){
     model:'models/' + model,
     generationConfig:{responseModalities:['AUDIO']},
     systemInstruction:{parts:[{text:systemText()}]},
-    tools:[{functionDeclarations:TOOLS}, ...(store.get('gsOk', true) ? [{googleSearch:{}}] : [])],
+    tools:[{functionDeclarations:TOOLS}],
     inputAudioTranscription: store.get('langOk', true) ? {languageCodes:['it-IT']} : {},
     outputAudioTranscription:{}
   }}));
