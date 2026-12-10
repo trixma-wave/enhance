@@ -172,6 +172,7 @@ button,input,select{font:inherit;color:inherit}
       <div class="mono" id="logInfo" style="font-size:12px;color:var(--dim)"></div>
       <label class="f"><span>Invio automatico su GitHub · repository privato</span><input id="ghRepo" autocapitalize="off" spellcheck="false" placeholder="trixma-wave/enhance-log"></label>
       <label class="f"><span>Token GitHub (solo quel repository, Contents: lettura e scrittura)</span><input id="ghTok" type="password" autocapitalize="off" spellcheck="false"></label>
+      <div class="row" style="margin-top:8px"><button class="btn" id="exportSp" type="button">Invia i miei ascolti a Claude</button></div>
       <div class="row" style="margin-top:8px"><button class="btn" id="logCopy" type="button">Copia registro</button><button class="btn" id="logSave" type="button">Scarica</button><button class="btn" id="logClear" type="button">Svuota</button></div>
       <ol class="mono" id="logList" style="font-size:11.5px;color:var(--dim);padding-left:18px;margin:10px 0 0;max-height:180px;overflow-y:auto"></ol>
     </div>
@@ -778,7 +779,49 @@ function saveSet(){
   store.set('ghRepo', $('ghRepo').value.trim()); store.set('ghTok', $('ghTok').value.trim()); setTimeout(syncJournal, 300);
 }
 
+/* ---------- one-off export of listening data to the private log repo ---------- */
+async function exportSpotify(){
+  const btn = $('exportSp');
+  if(!ghOn()){ fail('Prima imposta repository e token GitHub qui sopra.'); return; }
+  const say = t => btn.textContent = t;
+  const brief = t => t && ({nome:t.name, artisti:(t.artists || []).map(a => a.name).join(', '), album:t.album?.name, anno:(t.album?.release_date || '').slice(0, 4), uri:t.uri});
+  const pages = async (path, max, map) => {
+    const out = [];
+    for(let off = 0; off < max; off += 50){
+      const d = await sp(path, {query:{limit:50, offset:off}});
+      const items = d?.items || []; out.push(...items.map(map).filter(Boolean));
+      say(`Raccolgo… ${path} ${out.length}`);
+      if(items.length < 50) break;
+    }
+    return out;
+  };
+  const data = {esportato:new Date().toISOString(), errori:{}};
+  const step = async (key, fn) => { try{ data[key] = await fn(); }catch(e){ data.errori[key] = e.message; } };
+  btn.disabled = true;
+  try{
+    await step('brani_piaciuti', () => pages('/me/tracks', 3000, x => x.track && {...brief(x.track), aggiunto:(x.added_at || '').slice(0, 10)}));
+    await step('album_salvati', () => pages('/me/albums', 1000, x => x.album && {nome:x.album.name, artisti:(x.album.artists || []).map(a => a.name).join(', '), anno:(x.album.release_date || '').slice(0, 4), uri:x.album.uri, aggiunto:(x.added_at || '').slice(0, 10)}));
+    for(const r of ['short_term','medium_term','long_term']){
+      await step('top_artisti_' + r, async () => ((await sp('/me/top/artists', {query:{limit:50, time_range:r}}))?.items || []).map(a => ({nome:a.name, generi:a.genres || [], uri:a.uri})));
+      await step('top_brani_' + r, async () => ((await sp('/me/top/tracks', {query:{limit:50, time_range:r}}))?.items || []).map(brief));
+    }
+    await step('ascoltati_di_recente', async () => ((await sp('/me/player/recently-played', {query:{limit:50}}))?.items || []).map(x => ({...brief(x.track), quando:x.played_at})));
+    await step('playlist', () => pages('/me/playlists', 500, p => p && {nome:p.name, di:p.owner?.display_name, uri:p.uri}));
+    say('Invio a GitHub…');
+    const repo = store.get('ghRepo', '').trim(), path = `dati/spotify-${new Date().toISOString().slice(0, 10)}.json`;
+    const H = {Authorization:'Bearer ' + store.get('ghTok', '').trim(), Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28'};
+    const url = `https://api.github.com/repos/${repo}/contents/${path}`;
+    const g = await fetch(url, {headers:H, cache:'no-store'}); const sha = g.ok ? (await g.json()).sha : undefined;
+    const r = await fetch(url, {method:'PUT', headers:{...H, 'Content-Type':'application/json'}, body:JSON.stringify({message:'ascolti Spotify', content:u8b64(JSON.stringify(data, null, 1)), ...(sha ? {sha} : {})})});
+    if(!r.ok) throw new Error('GitHub ' + r.status);
+    journal('esportazione', {file:path, brani:data.brani_piaciuti?.length || 0, album:data.album_salvati?.length || 0, errori:Object.keys(data.errori)});
+    say('Inviato ✓'); caption(`Ascolti inviati: ${data.brani_piaciuti?.length || 0} brani piaciuti, ${data.album_salvati?.length || 0} album.`);
+  }catch(e){ say('Invia i miei ascolti a Claude'); fail('Invio non riuscito: ' + e.message); }
+  finally{ btn.disabled = false; }
+}
+
 /* ---------- events ---------- */
+$('exportSp').addEventListener('click', () => { saveSet(); exportSpotify(); });
 $('gear').addEventListener('click', openSet);
 $('closeSet').addEventListener('click', () => $('sheet').classList.remove('show'));
 $('sheet').addEventListener('click', e => { if(e.target === $('sheet')) $('sheet').classList.remove('show'); });
