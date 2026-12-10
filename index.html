@@ -33,6 +33,7 @@ button,input,select{font:inherit;color:inherit}
 .top{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:12px;letter-spacing:.02em}
 .lamp{width:10px;height:10px;border-radius:50%;background:#2a3a43;box-shadow:0 0 0 2px #0e171d}
 .lamp.on{background:var(--red);box-shadow:0 0 10px var(--red)}
+.lamp.idle{background:#7a2a26;box-shadow:0 0 4px #7a2a26}
 .lamp.wait{background:#ffb020;box-shadow:0 0 8px #ffb020}
 .top .st{flex:1;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .meter{width:56px;height:6px;background:#0e1a21;border-radius:3px;overflow:hidden}
@@ -530,6 +531,25 @@ function systemText(){
 
 /* ---------- Gemini Live ---------- */
 let ws = null, armed = false, ready = false, reconnectT = null;
+/* voice gate: Gemini is connected only while you talk, then it sleeps (saves quota and money) */
+const IDLE_MS = 15000, PRE_KEEP = 12, PRE_MAX = 70;
+let sleeping = false, connecting = false, preroll = [], pendingText = [], lastVoiceAt = 0, lastToolAt = 0, sessStart = 0, audioSec = 0;
+let noise = 0.008, voiced = 0;
+function vad(level){
+  if(level > Math.max(noise * 3.2, 0.018)){ voiced++; } else { voiced = 0; noise = noise * 0.97 + level * 0.03; }
+  if(voiced >= 2){ lastVoiceAt = Date.now(); if(sleeping && !connecting) wake('voce'); }
+}
+function wake(why){
+  if(!armed || paused || connecting || (ws && ready)) return;
+  sleeping = false; connecting = true; journal('sessione', {stato:'apro', motivo:why}); connect();
+}
+function sleep(){
+  if(!ws || sleeping) return;
+  sleeping = true; heardDone(true);
+  journal('sessione', {stato:'chiusa', durata_s:Math.round((Date.now() - sessStart) / 1000), audio_s:Math.round(audioSec)});
+  try{ ws.close(1000, 'idle'); }catch(e){} ws = null; ready = false; preroll = [];
+  setStatus('In attesa · parla', 'idle');
+}
 let actx = null, stream = null, proc = null, wakeLock = null;
 
 function connect(){
@@ -549,13 +569,19 @@ function connect(){
   ws.onmessage = async ev => {
     let msg; try{ msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); }catch(e){ return; }
     if(msg.setupComplete){ gotSetup = true; journal('connessione', {stato:'pronta', modello:cfg().model, italiano:store.get('langOk', true)}); }
+    if(msg.setupComplete){
+      connecting = false; sessStart = Date.now(); audioSec = 0;
+      for(const b of preroll) ws.send(JSON.stringify({realtimeInput:{audio:{data:b, mimeType:'audio/pcm;rate=16000'}}}));
+      audioSec += preroll.length * 4096 / (actx ? actx.sampleRate : 48000); preroll = [];
+      while(pendingText.length) ws.send(JSON.stringify({realtimeInput:{text:pendingText.shift()}}));
+    }
     if(msg.setupComplete){ ready = true; setStatus('In ascolto' + (cfg().wake ? ' · «' + cfg().wake + '»' : ''), 'on'); }
     const spoke = (msg.serverContent?.outputTranscription?.text || '').replace(/<no speech>|\{pause\}/gi, '');
     if(spoke) modelBuf += spoke;
     const said = msg.serverContent?.inputTranscription?.text;
     if(said) heard(said);
     if(msg.serverContent?.turnComplete) heardDone();
-    if(msg.toolCall?.functionCalls) runTools(msg.toolCall.functionCalls);
+    if(msg.toolCall?.functionCalls){ lastToolAt = Date.now(); runTools(msg.toolCall.functionCalls); }
     if(msg.goAway) journal('connessione', {stato:'rinnovo'});
     if(msg.goAway) setStatus('Rinnovo sessione…', 'wait');
   };
@@ -563,7 +589,8 @@ function connect(){
   ws.onclose = ev => {
     heardDone(true); journal('connessione', {stato:'chiusa', codice:ev.code, motivo:ev.reason || ''});
     ready = false; ws = null;
-    if(!armed || paused) return;
+    connecting = false;
+    if(!armed || paused || sleeping) return;
     const why = ev.reason || '';
     if(!gotSetup && store.get('gsOk', true) && /search|tool|grounding/i.test(why)){
       store.set('gsOk', false); journal('connessione', {stato:'senza ricerca Google', motivo:why}); connect(); return;
@@ -665,9 +692,18 @@ async function startMic(){
   proc.onaudioprocess = e => {
     const x = e.inputBuffer.getChannelData(0); lastAudioAt = Date.now();
     let rms = 0; for(let i = 0; i < x.length; i += 8) rms += x[i] * x[i];
-    $('lvl').style.width = Math.min(100, Math.sqrt(rms / (x.length / 8)) * 400) + '%';
-    if(ws && ready && ws.readyState === 1)
-      ws.send(JSON.stringify({realtimeInput:{audio:{data:toB64(downsample(x, actx.sampleRate)), mimeType:'audio/pcm;rate=16000'}}}));
+    const level = Math.sqrt(rms / (x.length / 8));
+    $('lvl').style.width = Math.min(100, level * 400) + '%';
+    vad(level);
+    const b64 = toB64(downsample(x, actx.sampleRate));
+    if(ws && ready && ws.readyState === 1){
+      ws.send(JSON.stringify({realtimeInput:{audio:{data:b64, mimeType:'audio/pcm;rate=16000'}}}));
+      audioSec += x.length / actx.sampleRate;
+    } else {
+      preroll.push(b64);
+      const cap = connecting ? PRE_MAX : PRE_KEEP;
+      if(preroll.length > cap) preroll.splice(0, preroll.length - cap);
+    }
   };
   src.connect(proc); proc.connect(mute); mute.connect(actx.destination);
 }
@@ -689,7 +725,7 @@ async function arm(){
     fail(e.name === 'NotAllowedError' ? 'Microfono non consentito: abilitalo per Chrome nelle Impostazioni dell’iPhone, poi ricarica la pagina.' : 'Non ho accesso al microfono.');
     disarm(); return;
   }
-  journal('microfono', {stato:'acceso'}); keepAwake(); connect();
+  journal('microfono', {stato:'acceso'}); keepAwake(); sleeping = true; setStatus('In attesa · parla', 'idle');
 }
 let paused = false;
 function pauseLive(){
@@ -703,10 +739,10 @@ async function resumeLive(){
   paused = false; setStatus('Riprendo…', 'wait');
   try{ await startMic(); }
   catch(e){ journal('microfono', {stato:'errore ripresa', nome:e.name || ''}); disarm(); caption('Tocca ACCENDI per riprendere.'); return; }
-  journal('microfono', {stato:'ripreso'}); keepAwake(); connect();
+  journal('microfono', {stato:'ripreso'}); keepAwake(); sleeping = true; setStatus('In attesa · parla', 'idle');
 }
 function disarm(){
-  armed = false; paused = false; clearTimeout(reconnectT);
+  armed = false; paused = false; sleeping = false; connecting = false; preroll = []; pendingText = []; clearTimeout(reconnectT);
   $('arm').classList.remove('on'); $('arm').setAttribute('aria-pressed', 'false'); $('armTxt').textContent = 'ACCENDI';
   stopMic(); try{ ws && ws.close(); }catch(e){} ws = null; ready = false;
   try{ wakeLock && wakeLock.release(); }catch(e){} wakeLock = null;
@@ -760,6 +796,7 @@ $('logClear').addEventListener('click', () => { J = []; store.set('journal', J);
 let rsT; window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => render(), 150); });
 function sendText(t){
   if(ws && ready && ws.readyState === 1){ ws.send(JSON.stringify({realtimeInput:{text:t}})); return true; }
+  if(armed && !paused){ pendingText.push(t); lastVoiceAt = Date.now(); wake('testo'); return true; }
   fail('Accendi prima il microfono: i comandi passano da Gemini.'); return false;
 }
 $('kb').addEventListener('click', () => { const f = $('typeForm'); f.hidden = !f.hidden; if(!f.hidden) $('typeIn').focus(); setTimeout(() => render(), 50); });
@@ -783,6 +820,9 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(pollNow, 6000);
 setInterval(() => { syncJournal(); pushShots(); }, 60000);
+setInterval(() => {
+  if(armed && !paused && !sleeping && ws && ready && Date.now() - Math.max(lastVoiceAt, lastToolAt, sessStart) > IDLE_MS) sleep();
+}, 1000);
 let staleHits = 0;
 setInterval(() => {
   if(!armed || paused || document.hidden || !stream) { staleHits = 0; return; }
