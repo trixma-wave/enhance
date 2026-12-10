@@ -201,7 +201,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read';
-const VERSION = 'v20 · 10 dic 17:15';
+const VERSION = 'v21 · 10 dic 17:20';
 const cfg = () => ({
   cid: store.get('cid','') || '8caba5ea5a5b470f86e5db9d27aa250f', gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -451,6 +451,14 @@ function fit(d){
   for(const cap of [50, 20, 10]){ const s = JSON.stringify(compact(d, cap)); if(s.length <= 14000) return JSON.parse(s); }
   return {troncato:true, anteprima:JSON.stringify(compact(d, 5)).slice(0, 12000)};
 }
+const imgByUri = new Map();
+function harvest(x, depth = 0){
+  if(!x || typeof x !== 'object' || depth > 6) return;
+  if(Array.isArray(x)){ x.forEach(y => harvest(y, depth + 1)); return; }
+  if(x.uri && (x.images || x.album?.images)){ const im = pic(x.images || x.album?.images); if(im) imgByUri.set(x.uri, im); }
+  for(const v of Object.values(x)) if(v && typeof v === 'object') harvest(v, depth + 1);
+  if(imgByUri.size > 4000) imgByUri.clear();
+}
 function listFrom(d){
   if(Array.isArray(d)) return d;
   if(!d || typeof d !== 'object') return [];
@@ -483,6 +491,7 @@ const ACTIONS = {
       } else throw e;
     }
     if(path.startsWith('/me/player') && m !== 'GET') setTimeout(pollNow, 900);
+    harvest(d);
     if(mostra && typeof mostra === 'object' && d){
       const L = ['griglia','lista','dettaglio'].includes(mostra.layout) ? mostra.layout : 'griglia';
       const single = !listFrom(d).length && d.name ? d : null;
@@ -497,7 +506,7 @@ const ACTIONS = {
   async mostra({titolo='', layout='griglia', elementi=[], immagine, sottotitolo, testo}){
     const L = ['griglia','lista','dettaglio','testo'].includes(layout) ? layout : 'griglia';
     const items = (Array.isArray(elementi) ? elementi : []).slice(0, 200).map((e, i) => ({
-      n:i + 1, titolo:String(e?.titolo ?? e?.name ?? ''), sottotitolo:String(e?.sottotitolo ?? ''), img:safeImg(e?.immagine ?? e?.img), uri:String(e?.uri ?? ''), durata:String(e?.durata ?? '')
+      n:i + 1, titolo:String(e?.titolo ?? e?.name ?? ''), sottotitolo:String(e?.sottotitolo ?? ''), img:safeImg(e?.immagine ?? e?.img) || imgByUri.get(String(e?.uri ?? '')) || '', uri:String(e?.uri ?? ''), durata:String(e?.durata ?? '')
     }));
     view = {titolo:String(titolo), layout:L, items, immagine:safeImg(immagine), sottotitolo:String(sottotitolo ?? ''), testo:String(testo ?? '')};
     pg = 0; hotN = 0; render(L === 'dettaglio' ? 'zoom' : true);
@@ -627,11 +636,15 @@ function connect(){
       while(pendingText.length) ws.send(JSON.stringify({realtimeInput:{text:pendingText.shift()}}));
     }
     if(msg.setupComplete){ ready = true; setStatus('In ascolto' + (cfg().wake ? ' · «' + cfg().wake + '»' : ''), 'on'); }
-    const spoke = (msg.serverContent?.outputTranscription?.text || '').replace(/<no speech>|\{pause\}/gi, '');
+    const spoke = (msg.serverContent?.outputTranscription?.text || '').replace(/<no [^>]*>|\{pause\}/gi, '');
     if(spoke) modelBuf += spoke;
     const said = msg.serverContent?.inputTranscription?.text;
     if(said) heard(said);
-    if(msg.serverContent?.turnComplete) heardDone();
+    if(msg.serverContent?.turnComplete){
+      const said = modelBuf.replace(/<[^>]*>/g, '').trim();
+      if(said.length > 3 && !drewSinceHeard) caption(said.slice(0, 400));
+      heardDone();
+    }
     if(msg.toolCall?.functionCalls){ lastToolAt = Date.now(); runTools(msg.toolCall.functionCalls); }
     if(msg.goAway) journal('connessione', {stato:'rinnovo'});
     if(msg.goAway) setStatus('Rinnovo sessione…', 'wait');
@@ -663,7 +676,8 @@ function connect(){
 }
 let heardBuf = '';
 let modelBuf = '', turnActs = [], lastHeardAt = 0;
-function heard(t){ heardBuf += t; lastHeardAt = Date.now(); logLine('<b>›</b> ' + esc(heardBuf.trim())); }
+let drewSinceHeard = false;
+function heard(t){ heardBuf += t; lastHeardAt = Date.now(); drewSinceHeard = false; logLine('<b>›</b> ' + esc(heardBuf.trim())); }
 let pending = null;
 function flushTurn(detto, azioni, risposta){
   const e = journal('turno', {detto, azioni, ...(risposta ? {modello_ha_detto:risposta} : {}), ...(!azioni.length && detto ? {nessuna_azione:true} : {}), schermo:screenState()});
@@ -686,7 +700,7 @@ function heardDone(force){
   turnActs = [];
 }
 
-let lastNav = null, lastDraw = null;
+let lastNav = null, draws = [];
 function argSummary(a){
   const o = {};
   for(const [k, v] of Object.entries(a || {})){
@@ -704,11 +718,16 @@ async function runTools(calls){
       responses.push({id:c.id, name:c.name, response:{risultato:'già fatto: una pagina per comando'}}); continue;
     }
     if(c.name === 'pagina') lastNav = {heard:lastHeardAt, t:Date.now()};
-    if(c.name === 'mostra'){
-      const sig = JSON.stringify(c.args || {});
-      if(lastDraw && lastDraw.sig === sig && Date.now() - lastDraw.t < 8000){ responses.push({id:c.id, name:c.name, response:{risultato:'già sullo schermo'}}); continue; }
-      lastDraw = {sig, t:Date.now()};
+    if(c.name === 'mostra' || c.name === 'evidenzia'){
+      const a = c.args || {}, norm = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
+      const sig = [c.name, a.layout || '', norm(a.titolo), Array.isArray(a.elementi) ? a.elementi.length : '', a.numero ?? ''].join('|');
+      draws = draws.filter(d => Date.now() - d.t < 10000);
+      if(draws.some(d => d.sig === sig) || draws.filter(d => d.heard === lastHeardAt && d.name === c.name).length >= 3){
+        responses.push({id:c.id, name:c.name, response:{risultato:'Schermo già aggiornato. Non richiamare: il turno è finito.'}}); continue;
+      }
+      draws.push({sig, t:Date.now(), heard:lastHeardAt, name:c.name});
     }
+    if(['mostra','pagina','avvisa','evidenzia'].includes(c.name) || (c.name === 'spotify' && c.args?.mostra)) drewSinceHeard = true;
     const fn = ACTIONS[c.name];
     let response; const t0 = Date.now(), dopo = lastHeardAt ? t0 - lastHeardAt : null;
     try{
