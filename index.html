@@ -552,8 +552,14 @@ function sleep(){
 }
 let actx = null, stream = null, proc = null, wakeLock = null;
 
+/* each Live model has its own quota: if the chosen one is exhausted, fall back to the other for the rest of the day */
+const FALLBACK_MODEL = 'gemini-3.1-flash-live-preview';
+function liveModel(){
+  const f = store.get('fallback', null), today = new Date().toDateString();
+  return f && f.day === today && f.from === cfg().model ? f.to : cfg().model;
+}
 function connect(){
-  const {gkey, model} = cfg();
+  const {gkey} = cfg(), model = liveModel();
   if(!gkey){ fail('Manca la chiave API di Gemini.'); disarm(); return; }
   setStatus('Connessione…', 'wait');
   ready = false; let gotSetup = false;
@@ -568,7 +574,7 @@ function connect(){
   }}));
   ws.onmessage = async ev => {
     let msg; try{ msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); }catch(e){ return; }
-    if(msg.setupComplete){ gotSetup = true; journal('connessione', {stato:'pronta', modello:cfg().model, italiano:store.get('langOk', true)}); }
+    if(msg.setupComplete){ gotSetup = true; journal('connessione', {stato:'pronta', modello:liveModel(), italiano:store.get('langOk', true)}); }
     if(msg.setupComplete){
       connecting = false; sessStart = Date.now(); audioSec = 0;
       for(const b of preroll) ws.send(JSON.stringify({realtimeInput:{audio:{data:b, mimeType:'audio/pcm;rate=16000'}}}));
@@ -597,6 +603,10 @@ function connect(){
     }
     if(!gotSetup && store.get('langOk', true) && /language|invalid|unknown name|argument/i.test(why)){
       store.set('langOk', false); journal('connessione', {stato:'senza codice lingua'}); connect(); return;
+    }
+    if(!gotSetup && /quota|exhausted|rate/i.test(why) && liveModel() === cfg().model && cfg().model !== FALLBACK_MODEL){
+      store.set('fallback', {day:new Date().toDateString(), from:cfg().model, to:FALLBACK_MODEL});
+      journal('connessione', {stato:'quota finita, provo ' + FALLBACK_MODEL}); connect(); return;
     }
     if(/api key|api_key|not found|permission|quota|billing|unauthori[sz]ed|invalid/i.test(why)){
       fail('Gemini ha chiuso la connessione: ' + (why || 'codice ' + ev.code)); disarm(); return;
