@@ -22,10 +22,10 @@ INIT = r"""
   window.fetch = async (url, opt = {}) => {
     url = String(url); const m = (opt.method || 'GET').toUpperCase();
     const J = (o, s = 200) => new Response(JSON.stringify(o), {status:s, headers:{'Content-Type':'application/json'}});
-    if (url.includes('api.github.com')) return m === 'GET' ? new Response('{}', {status:404}) : J({content:{sha:'x'}}, 201);
-    window.__calls.push(m + ' ' + url.replace('https://api.spotify.com/v1', ''));
+    if (!url.includes('api.github.com')) window.__calls.push(m + ' ' + url.replace('https://api.spotify.com/v1', ''));
     const mock = (SC.spotify || {});
     for (const k of Object.keys(mock)) if (url.includes(k)) return J(mock[k]);
+    if (url.includes('api.github.com')) return m === 'GET' ? new Response('{}', {status:404}) : J({content:{sha:'x'}}, 201);
     if (url.includes('/me/albums')) return J({items:albums});
     if (url.includes('/me/tracks')) return J({items:tracks});
     if (url.includes('/me/player/currently-playing')) return J({is_playing:true, item:{name:'Brano 2', uri:'spotify:track:tr1', artists:[{name:'Artista 2'}], album:{name:'Album', images:img(1)}}});

@@ -197,7 +197,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read';
-const VERSION = 'v25 · 11 dic 18:45';
+const VERSION = 'v26 · 11 dic 18:55';
 const cfg = () => ({
   cid: store.get('cid',''), gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -919,20 +919,25 @@ function sendText(t){
   if(armed && !paused){ pendingText.push(t); lastVoiceAt = Date.now(); wake('testo'); return true; }
   fail('Accendi prima il microfono: i comandi passano da Gemini.'); return false;
 }
-/* Prova automatica: con ?prova nell'indirizzo, premendo LIVE le frasi di prove.txt vanno a Gemini come testo, una alla volta, come se le dicessi tu. */
+/* Prova guidata: con ?prova nell'indirizzo, premendo LIVE l'app legge prova.txt dal ramo «prova» del repository dell'app.
+   Ogni testo nuovo va a Gemini come se l'avessi detto tu; finito il turno, registro e schermate partono subito,
+   così chi prova legge il risultato e decide la frase successiva. */
 async function runProva(){
-  let frasi;
-  try{ frasi = (await (await fetch('prove.txt?' + Date.now(), {cache:'no-store'})).text()).split('\n').map(x => x.trim()).filter(x => x && !x.startsWith('#')); }
-  catch(e){ fail('Non trovo le frasi della prova.'); return; }
-  journal('prova', {stato:'inizio', frasi:frasi.length});
+  const [own] = location.hostname.split('.'), rep = location.pathname.split('/')[1] || 'enhance';
+  const url = `https://api.github.com/repos/${own}/${rep}/contents/prova.txt?ref=prova`;
+  const H = ghOn() ? {Authorization:'Bearer ' + store.get('ghTok', '').trim()} : {};
   const wait = ms => new Promise(r => setTimeout(r, ms));
-  for(const f of frasi){
-    if(!armed) break;
+  journal('prova', {stato:'inizio'}); syncJournal();
+  while(armed){
+    let f = '';
+    try{ const r = await fetch(url, {headers:H, cache:'no-store'});
+      if(r.ok){ const d = await r.json(); if(d.sha !== store.get('provaSha', '')){ store.set('provaSha', d.sha); f = b64u8(d.content || '').trim(); } } }catch(e){}
+    if(!f){ await wait(3000); continue; }
     heard(f); lastVoiceAt = Date.now(); sendText(f);
     const t0 = Date.now(); await wait(4000);
     while(armed && Date.now() - Math.max(lastMsgAt, lastToolAt) < 5000 && Date.now() - t0 < 45000) await wait(500);
+    await syncJournal();
   }
-  journal('prova', {stato:'finita'}); syncJournal(); setTimeout(pushShots, 3000);
 }
 document.addEventListener('visibilitychange', () => {
   if(document.hidden) pauseLive();

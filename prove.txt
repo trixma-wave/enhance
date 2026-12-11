@@ -1,7 +1,0 @@
-# Frasi della prova automatica: una per riga. Le righe che iniziano con # sono ignorate.
-Mostrami i miei album preferiti.
-Avanti.
-Cerca gli album dei Dire Straits.
-Riproduci il secondo.
-Pausa.
-Perché mi hai mostrato questi album?
