@@ -197,7 +197,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read';
-const VERSION = 'v22 · 10 dic 17:30';
+const VERSION = 'v23 · 11 dic 18:40';
 const cfg = () => ({
   cid: store.get('cid','') || '8caba5ea5a5b470f86e5db9d27aa250f', gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -485,9 +485,13 @@ const ACTIONS = {
   async spotify({metodo='GET', percorso='', query, corpo, mostra}){
     const m = String(metodo).toUpperCase();
     if(!['GET','PUT','POST','DELETE'].includes(m)) throw new Error('Metodo non valido.');
-    const path = String(percorso).replace(/^https:\/\/api\.spotify\.com\/v1/, '');
+    const obj = v => { if(typeof v === 'string'){ try{ v = JSON.parse(v); }catch(e){ return undefined; } } return v && typeof v === 'object' ? v : undefined; };
+    let [path, qs] = String(percorso).trim().replace(/^https:\/\/api\.spotify\.com\/v1/, '').split('?');
     if(!/^\/[A-Za-z0-9_\-\/.%,:]+$/.test(path)) throw new Error('Percorso Spotify non valido.');
-    const q = query && typeof query === 'object' ? query : undefined, b = corpo && typeof corpo === 'object' ? corpo : undefined;
+    // Una GET non ha corpo: tutto quello che il modello passa (corpo, "?…" nel percorso) diventa query.
+    let q = {...Object.fromEntries(new URLSearchParams(qs || '')), ...(m === 'GET' ? obj(corpo) : {}), ...obj(query)};
+    if(!Object.keys(q).length) q = undefined;
+    const b = m === 'GET' ? undefined : obj(corpo);
     let d;
     try{ d = await sp(path, {method:m, query:q, body:b}); }
     catch(e){
@@ -561,7 +565,7 @@ const ACTIONS = {
 const S = (props, req) => ({type:'object', properties:props, ...(req ? {required:req} : {})});
 const TOOLS = [
   {name:'spotify', description:'Chiama qualsiasi endpoint della Spotify Web API con l’account dell’utente (lettura, ricerca, libreria, playlist, riproduzione). Restituisce il JSON compattato: le immagini diventano "img", le durate "durata".',
-    parameters:S({metodo:{type:'string', enum:['GET','PUT','POST','DELETE']}, percorso:{type:'string', description:'es. /me/top/artists, /search, /me/player/play'}, query:{type:'object', description:'parametri della query string, es. {"limit":50}'}, corpo:{type:'object', description:'corpo JSON'},
+    parameters:S({metodo:{type:'string', enum:['GET','PUT','POST','DELETE']}, percorso:{type:'string', description:'es. /me/top/artists, /search, /me/player/play'}, query:{type:'object', description:'parametri della query string, es. {"limit":50}; per /search servono q e type, es. {"q":"Dire Straits","type":"album"}'}, corpo:{type:'object', description:'corpo JSON'},
       mostra:{type:'object', description:'Se presente, lo schermo mostra subito TUTTI gli elementi della risposta (album, brani, artisti, playlist; per un singolo album il dettaglio con le tracce). Più veloce e completo che ricopiarli con mostra.', properties:{titolo:{type:'string'}, layout:{type:'string', enum:['griglia','lista','dettaglio']}}}}, ['metodo','percorso'])},
   {name:'mostra', description:'Disegna lo schermo. griglia = copertine numerate; lista = righe numerate; dettaglio = immagine grande con titolo, sottotitolo, testo e righe numerate sotto; testo = un messaggio a tutto schermo. Lo schermo non scorre: si sfoglia a pagine.',
     parameters:S({titolo:{type:'string'}, layout:{type:'string', enum:['griglia','lista','dettaglio','testo']}, sottotitolo:{type:'string'}, testo:{type:'string'}, immagine:{type:'string', description:'URL https'},
