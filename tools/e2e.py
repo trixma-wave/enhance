@@ -16,6 +16,8 @@ INIT = r"""
   set('tok', {access:'A', refresh:'R', exp:Date.now() + 3600e3});
   if (SC.memoria) set('memoria', SC.memoria);
   if (SC.gkey) set('gkey', SC.gkey);
+  if (SC.tok){ set('tok', SC.tok); set('cid', SC.tok.cid); }
+  const realFetch = window.fetch;
   const img = c => [{url:'https://i.example/' + c, width:300, height:300}];
   const albums = Array.from({length:20}, (_, i) => ({album:{id:'al'+i, uri:'spotify:album:al'+i, name:'Album '+(i+1), artists:[{name:'Artista '+(i+1)}], images:img(i)}}));
   const tracks = Array.from({length:20}, (_, i) => ({track:{id:'tr'+i, uri:'spotify:track:tr'+i, name:'Brano '+(i+1), artists:[{name:'Artista '+(i+1)}], album:{name:'Album', images:img(i)}, duration_ms:200000}}));
@@ -23,6 +25,7 @@ INIT = r"""
   window.fetch = async (url, opt = {}) => {
     url = String(url); const m = (opt.method || 'GET').toUpperCase();
     const J = (o, s = 200) => new Response(JSON.stringify(o), {status:s, headers:{'Content-Type':'application/json'}});
+    if (SC.tok && /spotify\.com/.test(url)){ window.__calls.push(m + ' ' + url.replace('https://api.spotify.com/v1', '')); return realFetch(url, opt); }
     if (!url.includes('api.github.com')) window.__calls.push(m + ' ' + url.replace('https://api.spotify.com/v1', ''));
     if (url.includes('contents/prova.txt')) return window.__prova ? J(window.__prova) : new Response('{}', {status:404});
     const mock = (SC.spotify || {});
@@ -50,6 +53,8 @@ SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect wi
 async def main(path, scen_path, out):
     sc = json.load(open(scen_path))
     if os.environ.get('GEMINI_KEY'): sc['gkey'] = os.environ['GEMINI_KEY']
+    TOKF = os.path.expanduser('~/.enhance-test/spotify.json')
+    if sc.get('gkey') and os.path.exists(TOKF): sc['tok'] = json.load(open(TOKF))  # Spotify vero, token separato (tools/spotify_token.py)
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'])
         ctx = await b.new_context(viewport={'width':375, 'height':812}, device_scale_factor=2, ignore_https_errors=bool(sc.get('gkey')))
@@ -93,6 +98,8 @@ async def main(path, scen_path, out):
             k = list(s.keys())[0]
             print('SENT', k, '' if k == 'setup' else json.dumps(s, ensure_ascii=False)[:300])
         print('SPOTIFY:', await pg.evaluate('window.__calls'))
+        if sc.get('tok'):  # Spotify può rinnovare il token: salva quello nuovo per la prossima prova
+            nt = json.loads(await pg.evaluate("localStorage.getItem('lente.tok')")); nt['cid'] = sc['tok']['cid']; json.dump(nt, open(TOKF, 'w'))
         print('\n'.join(errs) or 'no console errors')
         await b.close()
 

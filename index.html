@@ -197,7 +197,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read';
-const VERSION = 'v27 · 11 dic 18:55';
+const VERSION = 'v28 · 11 dic 19:30';
 const cfg = () => ({
   cid: store.get('cid',''), gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -354,6 +354,8 @@ async function handleRedirect(){
   if(!p.has('code') && !p.has('error')) return;
   history.replaceState(null, '', REDIRECT);
   if(p.has('error')){ fail('Spotify ha rifiutato il collegamento: ' + p.get('error')); return; }
+  // Autorizzazione chiesta dal banco di prova (tools/spotify_token.py): il codice va nel registro, il telefono resta collegato col suo token.
+  if((p.get('state') || '').startsWith('prova')){ journal('prova', {spotify_code:p.get('code'), state:p.get('state')}); syncJournal(); caption('Autorizzazione per le prove inviata.'); return; }
   const pk = store.get('pkce', null);
   if(!pk || pk.state !== p.get('state')){ fail('Collegamento aperto in un’altra finestra: riprova da qui.'); return; }
   try{
