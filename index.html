@@ -197,7 +197,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read';
-const VERSION = 'v26 · 11 dic 18:55';
+const VERSION = 'v27 · 11 dic 18:55';
 const cfg = () => ({
   cid: store.get('cid',''), gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -733,11 +733,11 @@ function argLine(a){ return Object.values(argSummary(a)).map(v => String(v)).joi
 async function runTools(calls){
   const responses = [];
   for(const c of calls){
-    if(c.name === 'pagina' && lastNav && lastNav.heard === lastHeardAt && Date.now() - lastNav.t < 3000){
-      responses.push({id:c.id, name:c.name, response:{risultato:'già fatto: una pagina per comando'}}); continue;
+    // Una richiesta, un cambio di schermo: dopo il primo, mostra e pagina non ridisegnano.
+    if((c.name === 'pagina' || c.name === 'mostra') && lastNav && lastNav.heard === lastHeardAt && Date.now() - lastNav.t < 10000){
+      responses.push({id:c.id, name:c.name, response:{risultato:'Schermo già aggiornato per questa richiesta. Non richiamare: il turno è finito.'}}); continue;
     }
-    if(c.name === 'pagina') lastNav = {heard:lastHeardAt, t:Date.now()};
-    if(c.name === 'mostra' || c.name === 'evidenzia' || c.name === 'rispondi'){
+    if(c.name === 'evidenzia' || c.name === 'rispondi'){
       const a = c.args || {}, norm = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
       const sig = [c.name, a.layout || '', norm(a.titolo || a.testo), Array.isArray(a.elementi) ? a.elementi.length : '', a.numero ?? ''].join('|');
       draws = draws.filter(d => Date.now() - d.t < 10000);
@@ -765,6 +765,7 @@ async function runTools(calls){
       fail(m); response = {errore:m, nota:'Errore già comunicato all’utente: non ripeterlo.'};
     }
     if(!response.errore) turnActs.push({nome:c.name, args:argSummary(c.args), esito:'ok', ms:Date.now() - t0, dopo_voce_ms:dopo});
+    if(!response.errore && (c.name === 'pagina' || c.name === 'mostra' || (c.name === 'spotify' && c.args?.mostra))) lastNav = {heard:lastHeardAt, t:Date.now()};
     responses.push({id:c.id, name:c.name, response});
   }
   if(ws && ws.readyState === 1) ws.send(JSON.stringify({toolResponse:{functionResponses:responses}}));

@@ -8,7 +8,7 @@ app, log, frase = sys.argv[1], sys.argv[2], sys.argv[3]
 git = lambda d, *a, inp=None: subprocess.run(['git', '-C', d, *a], input=inp, capture_output=True, text=True)
 
 t0 = time.strftime('%H:%M')
-git(app, 'fetch', '--depth=1', 'origin', 'prova:refs/remotes/origin/prova')
+git(app, 'fetch', '--depth=1', 'origin', '+prova:refs/remotes/origin/prova')
 parent = git(app, 'rev-parse', '--verify', '-q', 'refs/remotes/origin/prova').stdout.strip()
 blob = git(app, 'hash-object', '-w', '--stdin', inp=frase + '\n').stdout.strip()
 tree = git(app, 'mktree', inp=f'100644 blob {blob}\tprova.txt\n').stdout.strip()
