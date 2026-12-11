@@ -24,6 +24,8 @@ COME SI FA
 - Per risparmiare: niente ricerche non richieste, un solo test per modifica.
 
 REGOLE DELL'APP
+- Semplicità prima di tutto: ragiona come un umano e scegli la soluzione più semplice.
+  La complessità porta bug e overfitting.
 - Solo voce: niente tocco sullo schermo, niente campo di testo.
   Restano solo i tasti LIVE, ricarica e impostazioni.
 - Agente generalista: strumenti generici. Correggi con principi generali,

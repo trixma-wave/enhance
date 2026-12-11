@@ -17,6 +17,7 @@ Niente chiavi, token o dati personali: il repository è pubblico.
 
 ## Regole decise
 
+- Semplicità prima di tutto: ragiona come un umano e scegli la soluzione più semplice. La complessità porta bug e overfitting.
 - Solo voce: niente tocco, niente campo di testo. Restano solo i tasti LIVE, ricarica e impostazioni.
 - Niente scorrimento: si cambia pagina a voce. Griglia 3x3, nove elementi per pagina. Niente parola di attivazione.
 - Agisce in silenzio. La voce serve solo per i fallimenti (`avvisa`); le risposte vanno nel pop-up (`rispondi`).
