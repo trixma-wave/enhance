@@ -1,0 +1,90 @@
+{
+ "memoria": [
+  "Preferisce la griglia"
+ ],
+ "steps": [
+  [
+   100,
+   {
+    "serverContent": {
+     "inputTranscription": {
+      "text": "Mostrami i miei album."
+     }
+    }
+   }
+  ],
+  [
+   200,
+   {
+    "toolCall": {
+     "functionCalls": [
+      {
+       "id": "c1",
+       "name": "spotify",
+       "args": {
+        "metodo": "GET",
+        "percorso": "/me/albums",
+        "query": {
+         "limit": 50
+        },
+        "mostra": {
+         "titolo": "Album"
+        }
+       }
+      }
+     ]
+    }
+   }
+  ],
+  [
+   300,
+   {
+    "serverContent": {
+     "turnComplete": true
+    }
+   }
+  ],
+  [
+   1200,
+   {
+    "serverContent": {
+     "inputTranscription": {
+      "text": "Come hai fatto questa lista?"
+     }
+    }
+   }
+  ],
+  [
+   1300,
+   {
+    "toolCall": {
+     "functionCalls": [
+      {
+       "id": "c2",
+       "name": "rispondi",
+       "args": {
+        "testo": "Ho letto gli album salvati su Spotify."
+       }
+      }
+     ]
+    }
+   }
+  ],
+  [
+   1400,
+   {
+    "serverContent": {
+     "turnComplete": true
+    }
+   }
+  ]
+ ],
+ "shots": [
+  3000
+ ],
+ "tap": [
+  60,
+  250
+ ],
+ "end": 4000
+}
