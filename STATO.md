@@ -6,21 +6,26 @@ stato attuale, decisioni nuove, problemi aperti, prossimo passo, una riga nello 
 Tienilo sotto le 150 righe: riassumi le sessioni vecchie invece di accumularle.
 Niente chiavi, token o dati personali: il repository è pubblico.
 
-## Stato attuale (11 dic 2026, v22)
+## Stato attuale (12 dic 2026, v29)
 
 - Tutta l'app sta in `index.html` (GitHub Pages: https://trixma-wave.github.io/enhance/), pensata per iPhone 13 mini.
 - Modello: `gemini-3.8-live`. Se la quota finisce passa da solo a `gemini-3.1-flash-live-preview` per il resto della giornata.
 - Microfono sempre acceso con rilevatore di voce locale e pre-buffer: la sessione Gemini si apre quando parli e si chiude dopo 15 s di silenzio.
-- Strumenti dell'agente, tutti generici: `spotify` (Web API completa), `mostra`, `pagina`, `evidenzia`, `web`, `memoria`, `rispondi`, `avvisa`.
+- Strumenti dell'agente, tutti generici: `spotify` (Web API completa), `mostra`, `pagina`, `evidenzia`, `web`, `memoria`, `rispondi`, `voce`, `avvisa`.
+- Una richiesta, un cambio di schermo: dopo il primo, `mostra` e `pagina` non ridisegnano (v27).
+- Nessun dato legato all'account di Valerio nel codice: ognuno mette il proprio Client ID Spotify (v24).
+- Radio MVP (v29, da provare sul telefono): lettore Spotify dentro la pagina (Web Playback SDK, dispositivo «Enhance», permesso `streaming` aggiunto: Valerio deve ricollegare Spotify). Lo strumento `voce` accende la voce del modello (audio Live): parla sopra la musica, che si abbassa, e riceve «[evento lettore]» quando parte un brano o la musica finisce. L'audio va al Fire Stick con AirPlay (ricevitore gratuito AirPlay Server, da F-Droid, sideload con Downloader).
 - Il registro d'uso (turni, azioni, errori, screenshot) va da solo nel repository privato `trixma-wave/enhance-log`.
-- Strumenti di sviluppo (11 dic): `tools/log.py` legge il registro, `tools/e2e.py` + uno scenario json fanno il test end-to-end (esempio: `tools/scenario-example.json`).
+- Strumenti di sviluppo: `tools/log.py` legge il registro; `tools/e2e.py` + scenario json fa il test end-to-end simulato.
+- Prova guidata con l'app vera (v26): Valerio apre l'app con `?prova` e preme LIVE; `python3 -I tools/prova.py enhance enhance-log "frase"` scrive la frase nel ramo `prova`, l'app la esegue e il turno torna nel registro. L'app va lasciata in primo piano.
+- Banco di prova in cloud (pronto, non ancora usato): `GEMINI_KEY=… python3 -I tools/e2e.py "index.html?prova" scenario.json /tmp/out` con `"frasi"` nello scenario usa Gemini vero; con `~/.enhance-test/spotify.json` (da `tools/spotify_token.py`) usa Spotify vero con un token separato. Servono i domini consentiti in claude.ai (generativelanguage.googleapis.com, api.spotify.com, accounts.spotify.com, i.scdn.co, sdk.scdn.co) e la chiave Gemini dell'account secondario, che sta solo nell'ambiente di lavoro e va reincollata in una chat nuova.
 
 ## Regole decise
 
 - Semplicità prima di tutto: ragiona come un umano e scegli la soluzione più semplice. La complessità porta bug e overfitting.
 - Solo voce: niente tocco, niente campo di testo. Restano solo i tasti LIVE, ricarica e impostazioni.
 - Niente scorrimento: si cambia pagina a voce. Griglia 3x3, nove elementi per pagina. Niente parola di attivazione.
-- Agisce in silenzio. La voce serve solo per i fallimenti (`avvisa`); le risposte vanno nel pop-up (`rispondi`).
+- Agisce in silenzio. La voce serve solo per i fallimenti (`avvisa`); le risposte vanno nel pop-up (`rispondi`). Eccezione: se Valerio chiede che parli (radio, racconto), il modello accende `voce`.
 - Agente generalista: si corregge con principi generali, mai con regole su misura dell'ultima prova.
 - Impara le preferenze con lo strumento `memoria`, che salva nel telefono. L'app deve restare semplice.
 - Direzione prodotto: app generalista, e il prodotto è l'esperienza d'uso in stile cyberpunk (alla Blade Runner): schede visuali, ingrandire, selezionare.
@@ -30,16 +35,17 @@ Niente chiavi, token o dati personali: il repository è pubblico.
 
 - La ricerca Google nel Live, con la chiave gratuita, dà l'errore di quota 1011: non va aggiunta.
 - Spotify in modalità sviluppo: /search restituisce al massimo 10 risultati e non ci sono raccomandazioni.
-- Spotify: usare i 12 permessi attuali, perché aggiungerne altri dà invalid_scope.
+- Spotify: aggiungere tanti permessi insieme ha dato invalid_scope (10 dic). Ai 12 permessi di base la v29 aggiunge solo `streaming`: se dà invalid_scope, toglierlo.
 - Su GitHub Pages niente account sviluppatore Apple: l'app resta una web app.
 
-## Problemi aperti (dal registro del 10 dic, dopo la v22)
+## Problemi aperti
 
-1. Ricerca Spotify: il modello sbaglia spesso la chiamata a /search (manca `type`, corpo in una GET, parametri nel percorso) e servono 2-3 tentativi. Proposta: per le GET, trasformare il corpo e la parte dopo "?" in parametri, con errori più chiari.
-2. A volte il modello scrive testo spurio in altre lingue (per esempio bengalese, "mochila").
-3. Preferenze dette a voce e salvate nella memoria dell'app: le frasi di Valerio in basso sullo schermo, griglia a multipli di nove (oggi 10 risultati danno 9 + 1). Va verificato che l'app le rispetti.
-4. Errore occasionale "Collegamento aperto in un'altra finestra" all'avvio.
-5. Il README cita ancora la ricerca Google, che è stata tolta.
+1. Radio v29 da provare sul telefono: ricollegare Spotify (permesso `streaming`), poi «fammi una radio anni 80». Verificare che il lettore Enhance sia pronto (registro: `lettore pronto`), che la musica si abbassi mentre parla e che gli eventi del lettore funzionino. Se c'è invalid_scope, togliere `streaming`.
+2. Con la radio in onda il microfono può sentire la voce del DJ e la musica dalla TV (non essenziale per l'MVP).
+3. A volte il modello scrive testo spurio in altre lingue (per esempio bengalese, "mochila").
+4. La frase di Valerio in basso sullo schermo viene sostituita dalla riga dell'azione (preferenza rispettata solo in parte).
+5. Errore occasionale "Collegamento aperto in un'altra finestra" all'avvio.
+6. Il README cita ancora la ricerca Google, che è stata tolta.
 
 Prossimo passo: punto 1.
 
@@ -47,3 +53,4 @@ Prossimo passo: punto 1.
 
 - 10 dic: nasce l'app ("Lente", poi "Esper", poi "Enhance"). In giornata: registro d'uso con invio automatico, pagine senza scroll, niente parola di attivazione, agente generalista con strumenti generici, sessioni Gemini solo mentre parli, passaggio automatico di modello quando finisce la quota, tolta la ricerca Google (quota 1011), permessi Spotify riportati a quelli funzionanti, niente ridisegni a raffica, solo voce con risposte nel pop-up, niente comandi ripetuti né note doppie in memoria (v22).
 - 11 dic: aggiunti `tools/log.py` ed `e2e.py`. Letto il registro del 10 dic (vedi problemi aperti). Discussa la direzione prodotto: app generalista, l'esperienza come prodotto. Creato questo file.
+- 11-12 dic: ricerca Spotify robusta (v23), tolto il Client ID predefinito (v24), prova guidata con l'app vera (v26) e prima prova riuscita, un cambio di schermo per richiesta (v27), banco di prova con Gemini e Spotify veri (v28, in attesa dei domini), radio MVP con lettore nella pagina e voce che parla sopra la musica (v29).
