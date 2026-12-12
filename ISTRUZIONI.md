@@ -27,7 +27,7 @@ REGOLE DELL'APP
 - Semplicità prima di tutto: ragiona come un umano e scegli la soluzione più semplice.
   La complessità porta bug e overfitting.
 - Solo voce: niente tocco sullo schermo, niente campo di testo.
-  Restano solo i tasti LIVE, ricarica e impostazioni.
+  Restano solo i tasti LIVE, ricarica, impostazioni e RADIO.
 - Agente generalista: strumenti generici. Correggi con principi generali,
   mai con regole su misura dell'ultima prova.
 - Agisce in silenzio: la voce solo per i fallimenti, le risposte nel pop-up (rispondi).
