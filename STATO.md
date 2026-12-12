@@ -6,7 +6,7 @@ stato attuale, decisioni nuove, problemi aperti, prossimo passo, una riga nello 
 Tienilo sotto le 150 righe: riassumi le sessioni vecchie invece di accumularle.
 Niente chiavi, token o dati personali: il repository è pubblico.
 
-## Stato attuale (12 dic 2026, v29)
+## Stato attuale (12 dic 2026, v30)
 
 - Tutta l'app sta in `index.html` (GitHub Pages: https://trixma-wave.github.io/enhance/), pensata per iPhone 13 mini.
 - Modello: `gemini-3.8-live`. Se la quota finisce passa da solo a `gemini-3.1-flash-live-preview` per il resto della giornata.
@@ -23,7 +23,7 @@ Niente chiavi, token o dati personali: il repository è pubblico.
 ## Regole decise
 
 - Semplicità prima di tutto: ragiona come un umano e scegli la soluzione più semplice. La complessità porta bug e overfitting.
-- Solo voce: niente tocco, niente campo di testo. Restano solo i tasti LIVE, ricarica e impostazioni.
+- Solo voce: niente tocco, niente campo di testo. Restano solo i tasti LIVE, ricarica e impostazioni, più il tasto RADIO (12 dic, voluto da Valerio): accende la radio chiedendola al modello e la spegne subito.
 - Niente scorrimento: si cambia pagina a voce. Griglia 3x3, nove elementi per pagina. Niente parola di attivazione.
 - Agisce in silenzio. La voce serve solo per i fallimenti (`avvisa`); le risposte vanno nel pop-up (`rispondi`). Eccezione: se Valerio chiede che parli (radio, racconto), il modello accende `voce`.
 - Agente generalista: si corregge con principi generali, mai con regole su misura dell'ultima prova.
@@ -53,4 +53,5 @@ Prossimo passo: punto 1.
 
 - 10 dic: nasce l'app ("Lente", poi "Esper", poi "Enhance"). In giornata: registro d'uso con invio automatico, pagine senza scroll, niente parola di attivazione, agente generalista con strumenti generici, sessioni Gemini solo mentre parli, passaggio automatico di modello quando finisce la quota, tolta la ricerca Google (quota 1011), permessi Spotify riportati a quelli funzionanti, niente ridisegni a raffica, solo voce con risposte nel pop-up, niente comandi ripetuti né note doppie in memoria (v22).
 - 11 dic: aggiunti `tools/log.py` ed `e2e.py`. Letto il registro del 10 dic (vedi problemi aperti). Discussa la direzione prodotto: app generalista, l'esperienza come prodotto. Creato questo file.
+- 12 dic sera: tasto RADIO (v30). Audio verso il Fire Stick con CastBay (AirPlay, sideload da F-Droid): Spotify funziona; gli MP3 aperti in Safari no, perché passa solo il link e CastBay non legge quel file.
 - 11-12 dic: ricerca Spotify robusta (v23), tolto il Client ID predefinito (v24), prova guidata con l'app vera (v26) e prima prova riuscita, un cambio di schermo per richiesta (v27), banco di prova con Gemini e Spotify veri (v28, in attesa dei domini), radio MVP con lettore nella pagina e voce che parla sopra la musica (v29).

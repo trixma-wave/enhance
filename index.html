@@ -114,7 +114,7 @@ button,input,select{font:inherit;color:inherit}
 .np .ic{font-size:11px;color:var(--dim)}
 .npEmpty[hidden]{display:none}
 .npEmpty{display:flex;align-items:center;min-height:56px;padding:0 12px;border:1px dashed var(--line);border-radius:12px;color:var(--dim);font-size:12px}
-.bottom{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 12px 12px}
+.bottom{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 12px 12px}
 .arm{width:64px;height:64px;border-radius:50%;border:2px solid #2a3a43;background:radial-gradient(circle at 50% 40%,#1a2830,#0b1216);display:grid;place-items:center;cursor:pointer;position:relative}
 .arm.on{border-color:var(--red);box-shadow:0 0 0 6px rgba(255,59,48,.12),0 0 24px rgba(255,59,48,.35)}
 .arm span{font:600 11px "IBM Plex Mono",monospace;letter-spacing:.04em}
@@ -129,6 +129,7 @@ button,input,select{font:inherit;color:inherit}
     </div>
     <div class="npEmpty mono" id="npEmpty">Niente in riproduzione</div>
   </div>
+  <button class="arm" id="radio" aria-pressed="false" aria-label="Accendi o spegni la radio"><span>RADIO</span></button>
   <button class="arm" id="arm" aria-pressed="false" aria-label="Accendi o spegni il microfono"><span id="armTxt">ACCENDI</span></button>
 </footer>
 </div>
@@ -197,7 +198,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read streaming';
-const VERSION = 'v29 · 12 dic 20:45';
+const VERSION = 'v30 · 12 dic 21:20';
 const cfg = () => ({
   cid: store.get('cid',''), gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -597,7 +598,7 @@ const ACTIONS = {
     store.set('memoria', mem); journal('memoria', {aggiunta:t}); return {ok:true, note:mem.length};
   },
   async rispondi({testo}){ answer(testo); return {ok:true, mostrato:'pop-up'}; },
-  async voce({attiva}){ voce = !!attiva; journal('voce', {attiva:voce}); if(!voce) stopVoice(); return {voce, lettore_enhance:playerId ? 'pronto' : 'non disponibile'}; },
+  async voce({attiva}){ voce = !!attiva; journal('voce', {attiva:voce}); if(!voce) stopVoice(); radioUi(); return {voce, lettore_enhance:playerId ? 'pronto' : 'non disponibile'}; },
   async avvisa({testo}){ fail(String(testo || 'Non posso farlo.').slice(0, 220)); return {ok:true}; }
 };
 
@@ -953,6 +954,16 @@ $('login').addEventListener('click', () => { saveSet(); login(); });
 $('logout').addEventListener('click', () => { store.del('tok'); openSet(); });
 $('copyRedir').addEventListener('click', async () => { try{ await navigator.clipboard.writeText(REDIRECT); $('copyRedir').textContent = 'Copiato'; }catch(e){ $('copyRedir').textContent = 'Seleziona e copia'; } });
 $('arm').addEventListener('click', () => armed ? disarm() : arm());
+/* Tasto RADIO (eccezione voluta alla regola «solo voce»): accende la radio chiedendola al modello, la spegne subito da solo. */
+function radioUi(){ $('radio').classList.toggle('on', voce); $('radio').setAttribute('aria-pressed', String(voce)); }
+$('radio').addEventListener('click', async () => {
+  if(voce){ voce = false; journal('voce', {attiva:false, da:'tasto'}); stopVoice(); radioUi(); sp('/me/player/pause', {method:'PUT'}).catch(() => {}); return; }
+  try{ octx?.resume(); player?.activateElement(); }catch(e){}
+  if(!armed) await arm();
+  if(!armed) return;
+  const t = 'Fai partire la radio: musica degli anni 80 nel lettore Enhance e tu come DJ di una radio americana di quegli anni, con la voce accesa. Scegli tu i brani, anche in base ai miei gusti.';
+  heard(t); sendText(t);
+});
 $('logCopy').addEventListener('click', async () => { try{ await navigator.clipboard.writeText(journalText()); $('logCopy').textContent = 'Copiato'; }catch(e){ $('logCopy').textContent = 'Non riuscito'; } setTimeout(() => $('logCopy').textContent = 'Copia registro', 2000); });
 $('logSave').addEventListener('click', () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([journalText()], {type:'application/x-ndjson'}));

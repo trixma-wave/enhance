@@ -67,7 +67,7 @@ async def main(path, scen_path, out):
         await pg.route('https://cdnjs.cloudflare.com/**', lambda r: r.fulfill(status=200, content_type='application/javascript',
             body='window.html2canvas = async () => document.createElement("canvas");'))
         await pg.goto('file://' + os.path.abspath(path)); await pg.wait_for_timeout(500)
-        await pg.click('#arm'); t = 0
+        await pg.click(sc.get('start', '#arm')); t = 0
         seen = 0
         for i, f in enumerate(sc.get('frasi', [])):
             await pg.evaluate('f => { window.__prova = {sha:"s" + Date.now(), content:btoa(unescape(encodeURIComponent(f)))}; }', f)
