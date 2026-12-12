@@ -41,4 +41,4 @@ stanno solo nelle impostazioni dell'app.
 DA RICORDARE
 - La ricerca Google nel Live, con la chiave gratuita, dà l'errore di quota 1011: non aggiungerla.
 - Spotify in modalità sviluppo: /search al massimo 10 risultati, niente raccomandazioni.
-  Usa i 12 permessi attuali: aggiungerne altri dà invalid_scope.
+  Usa i 12 permessi di base più `streaming` (v29): aggiungerne tanti insieme ha dato invalid_scope.
