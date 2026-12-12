@@ -196,8 +196,8 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
-const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read';
-const VERSION = 'v28 · 11 dic 19:30';
+const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read streaming';
+const VERSION = 'v29 · 12 dic 20:45';
 const cfg = () => ({
   cid: store.get('cid',''), gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -483,6 +483,42 @@ const noteKey = t => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').tr
 { const mem = store.get('memoria', []), seen = new Set(), out = [];
   for(const m of mem.slice().reverse()){ const k = noteKey(m); if(!seen.has(k)){ seen.add(k); out.unshift(m); } }
   if(out.length !== mem.length) store.set('memoria', out); }
+/* ---------- Lettore Spotify nella pagina (Web Playback SDK, serve Premium) e voce del modello ----------
+   La musica può suonare qui dentro: così la voce del modello, quando è accesa, le parla sopra abbassandola. */
+let player = null, playerId = '', lastState = null, voce = false, octx = null, playAt = 0, duckT = null, voiceSrc = [];
+function loadPlayer(){
+  if(player || document.getElementById('spsdk') || !store.get('tok', null)) return;
+  window.onSpotifyWebPlaybackSDKReady = () => {
+    player = new Spotify.Player({name:'Enhance', volume:1, getOAuthToken: cb => accessToken().then(cb).catch(() => {})});
+    player.addListener('ready', ({device_id}) => { playerId = device_id; journal('lettore', {stato:'pronto'}); });
+    player.addListener('not_ready', () => { playerId = ''; });
+    for(const k of ['initialization_error', 'authentication_error', 'account_error', 'playback_error']) player.addListener(k, e => journal('lettore', {stato:k, msg:String(e.message || '').slice(0, 120)}));
+    player.addListener('player_state_changed', playerEvent);
+    player.connect();
+  };
+  const sc = document.createElement('script'); sc.id = 'spsdk'; sc.src = 'https://sdk.scdn.co/spotify-player.js'; document.head.appendChild(sc);
+}
+// Con la voce accesa il modello sente cosa fa il lettore: un brano partito da solo o la musica finita.
+function playerEvent(s){
+  const prev = lastState; lastState = s;
+  const t = s?.track_window?.current_track, p = prev?.track_window?.current_track;
+  if(!voce || !armed || paused || !t || !p) return;
+  const chi = `«${t.name}» di ${(t.artists || []).map(a => a.name).join(', ')}`;
+  if(t.uri !== p.uri && !s.paused && Date.now() - lastToolAt > 5000) sendText(`[evento lettore] È partito ${chi}.`);
+  else if(!prev.paused && s.paused && s.position === 0) sendText(`[evento lettore] ${chi} è finito e la musica si è fermata.`);
+}
+function playVoice(b64){
+  if(!voce || !octx) return;
+  const u8 = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), pcm = new Int16Array(u8.buffer, 0, u8.length >> 1);
+  const buf = octx.createBuffer(1, pcm.length, 24000), ch = buf.getChannelData(0);
+  for(let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+  const src = octx.createBufferSource(); src.buffer = buf; src.connect(octx.destination);
+  playAt = Math.max(playAt, octx.currentTime + 0.05); src.start(playAt); playAt += buf.duration;
+  voiceSrc.push(src); src.onended = () => { voiceSrc = voiceSrc.filter(x => x !== src); };
+  player?.setVolume(0.25); clearTimeout(duckT); duckT = setTimeout(() => player?.setVolume(1), (playAt - octx.currentTime) * 1000 + 600);
+}
+function stopVoice(){ for(const x of voiceSrc) try{ x.stop(); }catch(e){} voiceSrc = []; playAt = 0; clearTimeout(duckT); player?.setVolume(1); }
+
 const ACTIONS = {
   async spotify({metodo='GET', percorso='', query, corpo, mostra}){
     const m = String(metodo).toUpperCase();
@@ -498,7 +534,7 @@ const ACTIONS = {
     try{ d = await sp(path, {method:m, query:q, body:b}); }
     catch(e){
       if(e.status === 404 && path.startsWith('/me/player') && m !== 'GET'){
-        const dv = await sp('/me/player/devices'), dev = (dv?.devices || []).find(x => !x.is_restricted);
+        const dv = await sp('/me/player/devices'), devs = (dv?.devices || []).filter(x => !x.is_restricted), dev = devs.find(x => x.id === playerId) || devs[0];
         if(!dev) throw new Error('Nessun dispositivo Spotify attivo: apri l’app Spotify.');
         d = await sp(path, {method:m, query:{...(q || {}), device_id:dev.id}, body:b});
       } else throw e;
@@ -561,6 +597,7 @@ const ACTIONS = {
     store.set('memoria', mem); journal('memoria', {aggiunta:t}); return {ok:true, note:mem.length};
   },
   async rispondi({testo}){ answer(testo); return {ok:true, mostrato:'pop-up'}; },
+  async voce({attiva}){ voce = !!attiva; journal('voce', {attiva:voce}); if(!voce) stopVoice(); return {voce, lettore_enhance:playerId ? 'pronto' : 'non disponibile'}; },
   async avvisa({testo}){ fail(String(testo || 'Non posso farlo.').slice(0, 220)); return {ok:true}; }
 };
 
@@ -577,6 +614,7 @@ const TOOLS = [
   {name:'web', description:'Legge una pagina o un’API web (GET). Funziona solo con siti che permettono la lettura dal browser (CORS), per esempio le API di Wikipedia e Wikimedia Commons con origin=*. Utile per immagini e dati fuori da Spotify.', parameters:S({url:{type:'string'}}, ['url'])},
   {name:'memoria', description:'Memoria persistente sulle preferenze e i gusti dell’utente, inclusa nelle tue istruzioni a ogni sessione. aggiungi una nota breve; togli la nota numero N se non vale più.', parameters:S({azione:{type:'string', enum:['aggiungi','togli']}, nota:{type:'string'}, numero:{type:'integer'}}, ['azione'])},
   {name:'rispondi', description:'Risponde a una domanda dell’utente con un pop-up sopra lo schermo, che resta finché non riparla. Poche frasi, in italiano. Non cambia ciò che è mostrato sotto.', parameters:S({testo:{type:'string'}}, ['testo'])},
+  {name:'voce', description:'Accende o spegne la tua voce ad alta voce (di base è spenta). Accendila solo quando l’utente chiede che tu parli, per esempio una radio con DJ o un racconto; spegnila quando chiede di smettere. Con la voce accesa parli sopra la musica del lettore Enhance, che si abbassa mentre parli, e ricevi messaggi «[evento lettore]» quando parte un brano o la musica finisce: decidi tu cosa fare, anche niente.', parameters:S({attiva:{type:'boolean'}}, ['attiva'])},
   {name:'avvisa', description:'L’unico modo di parlare all’utente: legge ad alta voce un messaggio breve. Solo se non puoi fare ciò che chiede.', parameters:S({testo:{type:'string'}}, ['testo'])}
 ];
 
@@ -585,8 +623,10 @@ function systemText(){
   return [
     'Sei un agente generalista che comanda lo schermo di una console a voce: la musica dell’utente su Spotify e qualsiasi altra cosa gli venga in mente. L’utente parla italiano.',
     'Modo di lavorare: capisci cosa vuole davvero, pianifica, usa gli strumenti anche in più passi, verifica il risultato e mostralo sullo schermo. Se una strada fallisce, provane un’altra. Niente conferme, niente domande, niente conversazione.',
-    'La voce è riservata ai fallimenti: avvisa solo quando nessuna combinazione di strumenti può riuscire. Tutto il resto va sullo schermo: le risposte alle domande (perché, come, cosa ne pensi, chi è…) con rispondi, in un pop-up; i contenuti con mostra. Se una frase non è una richiesta, non fare niente.',
-    'Strumenti: spotify (tutta la Web API, con l’opzione di disegnare la risposta), web (API e pagine leggibili dal browser), mostra, rispondi, pagina, evidenzia, memoria, avvisa.',
+    'La voce è riservata ai fallimenti: avvisa solo quando nessuna combinazione di strumenti può riuscire. Tutto il resto va sullo schermo: le risposte alle domande (perché, come, cosa ne pensi, chi è…) con rispondi, in un pop-up; i contenuti con mostra. Se una frase non è una richiesta, non fare niente. Eccezione: se l’utente chiede che tu parli (una radio, un racconto…), accendi lo strumento voce e parla ad alta voce finché non chiede di smettere.',
+    'Strumenti: spotify (tutta la Web API, con l’opzione di disegnare la risposta), web (API e pagine leggibili dal browser), mostra, rispondi, pagina, evidenzia, memoria, voce, avvisa.',
+    playerId ? `L’app è anche un lettore Spotify chiamato «Enhance» (device_id ${playerId}): la musica che suona lì esce da questa console, e la tua voce, se accesa, ci passa sopra.` : '',
+    voce ? 'La tua voce è accesa: parli ad alta voce, come ha chiesto l’utente.' : '',
     'Gli elementi a schermo sono numerati e spesso hanno un uri Spotify: i riferimenti dell’utente ("il terzo", "quello rosso", "l’ultimo") indicano quelli.',
     'Note sulla Spotify Web API in modalità sviluppo (2026): /search accetta limit fino a 10; non esistono endpoint di raccomandazioni, quindi i consigli li costruisci tu con la tua conoscenza musicale e i dati dell’utente.',
     'Impara l’utente: quando ti corregge, esprime un gusto o dice come vuole le cose, salvalo con memoria in una frase breve e generale. Usa ciò che sai per interpretare le richieste future. Non salvare dati sensibili.',
@@ -594,7 +634,7 @@ function systemText(){
     'Lingua: interpreta ogni frase come italiano anche se suona come un’altra lingua; i testi che mostri sono in italiano.',
     w ? `Considera solo le frasi che iniziano con «${w}». Ignora il resto.` : 'Ignora parole che sono chiaramente testi di canzoni o rumore di fondo.',
     'Schermo attuale: ' + screenSummary()
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 /* ---------- Gemini Live ---------- */
@@ -652,13 +692,15 @@ function connect(){
       while(pendingText.length) ws.send(JSON.stringify({realtimeInput:{text:pendingText.shift()}}));
     }
     if(msg.setupComplete){ ready = true; setStatus('In ascolto' + (cfg().wake ? ' · «' + cfg().wake + '»' : ''), 'on'); }
+    for(const part of msg.serverContent?.modelTurn?.parts || []) if(part.inlineData?.data) playVoice(part.inlineData.data);
+    if(msg.serverContent?.interrupted) stopVoice();
     const spoke = (msg.serverContent?.outputTranscription?.text || '').replace(/<no [^>]*>|\{pause\}/gi, '');
     if(spoke) modelBuf += spoke;
     const said = msg.serverContent?.inputTranscription?.text;
     if(said) heard(said);
     if(msg.serverContent?.turnComplete){
       const said = modelBuf.replace(/<[^>]*>/g, '').trim();
-      if(said.length > 3 && !drewSinceHeard) answer(said);
+      if(said.length > 3 && !drewSinceHeard && !voce) answer(said);
       heardDone();
     }
     if(msg.toolCall?.functionCalls){ lastToolAt = Date.now(); runTools(msg.toolCall.functionCalls); }
@@ -825,6 +867,7 @@ async function keepAwake(){ try{ if('wakeLock' in navigator && armed) wakeLock =
 async function arm(){
   if(armed) return;
   try{ speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(' '), {volume:0})); }catch(e){}
+  try{ octx = octx || new (window.AudioContext || window.webkitAudioContext)({sampleRate:24000}); octx.resume(); player?.activateElement(); }catch(e){}
   armed = true; $('arm').classList.add('on'); $('arm').setAttribute('aria-pressed', 'true'); $('armTxt').textContent = 'LIVE';
   try{ await startMic(); }
   catch(e){
@@ -963,7 +1006,7 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => { if(document.hidden){ store.set('journal', J); store.set('jseq', jSeq); syncJournal(); } });
 
 render();
-handleRedirect().then(pollNow);
+handleRedirect().then(pollNow).finally(loadPlayer);
 if(!cfg().cid || !cfg().gkey) setTimeout(openSet, 400);
 }
 </script>
