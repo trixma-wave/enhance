@@ -159,12 +159,13 @@ button,input,select{font:inherit;color:inherit}
     <div class="f"><span>1 · Indirizzo da incollare in Spotify (Redirect URI)</span>
       <div class="uri"><code id="redir"></code><button class="btn" id="copyRedir" type="button">Copia</button></div>
     </div>
-    <label class="f"><span>2 · Spotify Client ID</span><input id="cid" autocapitalize="off" spellcheck="false"></label>
+    <label class="f"><span>2 · Spotify Client ID</span><input id="cid" autocapitalize="off" spellcheck="false">
+      <small>Se ti ha invitato qualcuno, usa il suo Client ID: ti deve aggiungere in User Management della sua app Spotify. Serve Spotify Premium.</small></label>
     <div class="row"><button class="btn pri" id="login" type="button">Collega Spotify</button><button class="btn" id="logout" type="button">Scollega</button><span id="spState" class="mono" style="align-self:center;font-size:12px"></span></div>
 
-    <label class="f"><span>3 · Chiave API Gemini (da Google AI Studio)</span><input id="gkey" type="password" autocapitalize="off" spellcheck="false"></label>
-    <label class="f"><span>Modello Live</span><input id="gmodel" autocapitalize="off" spellcheck="false">
-      <small>Se non si connette, prova gemini-3.1-flash-live-preview.</small></label>
+    <label class="f"><span>3 · Chiave API Gemini (da Google AI Studio)</span><input id="gkey" type="password" autocapitalize="off" spellcheck="false">
+      <small>Gratis su aistudio.google.com, con il tuo account: ognuno usa la propria.</small></label>
+    <label class="f"><span>Modello Live</span><input id="gmodel" autocapitalize="off" spellcheck="false"></label>
     <label class="f"><span>Parola di attivazione (vuota = ascolta tutto)</span><input id="wake" autocapitalize="off" spellcheck="false">
       <small>Con la musica accesa sullo stesso telefono è meglio averla, così le canzoni non diventano comandi.</small></label>
     <div class="f"><span>Cosa ha imparato di te</span>
@@ -198,7 +199,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read streaming';
-const VERSION = 'v30 · 12 dic 21:20';
+const VERSION = 'v31 · 12 dic 21:55';
 const cfg = () => ({
   cid: store.get('cid',''), gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -661,13 +662,9 @@ function sleep(){
 }
 let actx = null, stream = null, proc = null, wakeLock = null;
 
-/* each Live model has its own quota: if the chosen one is exhausted, fall back to the other for the rest of the day */
-const FALLBACK_MODEL = 'gemini-3.1-flash-live-preview';
-if(store.get('fbVer', 0) < 2){ store.del('fallback'); store.set('fbVer', 2); }
-function liveModel(){
-  const f = store.get('fallback', null), today = new Date().toDateString();
-  return f && f.day === today && f.from === cfg().model ? f.to : cfg().model;
-}
+/* gemini-3.1-flash-live-preview è stato spento il 17 nov 2026 (sostituto: gemini-3.8-live): niente più modello di riserva. */
+if(store.get('fbVer', 0) < 3){ store.del('fallback'); if(/flash-live-preview|native-audio-preview/.test(store.get('model', ''))) store.del('model'); store.set('fbVer', 3); }
+function liveModel(){ return cfg().model; }
 function connect(){
   const {gkey} = cfg(), model = liveModel();
   if(!gkey){ fail('Manca la chiave API di Gemini.'); disarm(); return; }
@@ -721,10 +718,7 @@ function connect(){
     if(!gotSetup && store.get('langOk', true) && /language|invalid|unknown name|argument/i.test(why)){
       store.set('langOk', false); journal('connessione', {stato:'senza codice lingua'}); connect(); return;
     }
-    if(!gotSetup && /quota|exhausted|rate/i.test(why) && liveModel() === cfg().model && cfg().model !== FALLBACK_MODEL){
-      store.set('fallback', {day:new Date().toDateString(), from:cfg().model, to:FALLBACK_MODEL});
-      journal('connessione', {stato:'quota finita, provo ' + FALLBACK_MODEL}); connect(); return;
-    }
+    if(/quota|exhausted/i.test(why)){ fail('La quota gratuita di Gemini è finita per oggi: riprova domani o usa un’altra chiave.'); disarm(); return; }
     if(/api key|api_key|not found|permission|quota|billing|unauthori[sz]ed|invalid/i.test(why)){
       fail('Gemini ha chiuso la connessione: ' + (why || 'codice ' + ev.code)); disarm(); return;
     }

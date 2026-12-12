@@ -6,10 +6,10 @@ stato attuale, decisioni nuove, problemi aperti, prossimo passo, una riga nello 
 Tienilo sotto le 150 righe: riassumi le sessioni vecchie invece di accumularle.
 Niente chiavi, token o dati personali: il repository è pubblico.
 
-## Stato attuale (12 dic 2026, v30)
+## Stato attuale (12 dic 2026, v31)
 
 - Tutta l'app sta in `index.html` (GitHub Pages: https://trixma-wave.github.io/enhance/), pensata per iPhone 13 mini.
-- Modello: `gemini-3.8-live`. Se la quota finisce passa da solo a `gemini-3.1-flash-live-preview` per il resto della giornata.
+- Modello: `gemini-3.8-live`. Niente modello di riserva (v31): `gemini-3.1-flash-live-preview` è stato spento il 17 nov 2026 e Google indica come sostituto proprio `gemini-3.8-live`. A quota finita l'app lo dice e si spegne.
 - Microfono sempre acceso con rilevatore di voce locale e pre-buffer: la sessione Gemini si apre quando parli e si chiude dopo 15 s di silenzio.
 - Strumenti dell'agente, tutti generici: `spotify` (Web API completa), `mostra`, `pagina`, `evidenzia`, `web`, `memoria`, `rispondi`, `voce`, `avvisa`.
 - Una richiesta, un cambio di schermo: dopo il primo, `mostra` e `pagina` non ridisegnano (v27).
@@ -30,6 +30,7 @@ Niente chiavi, token o dati personali: il repository è pubblico.
 - Impara le preferenze con lo strumento `memoria`, che salva nel telefono. L'app deve restare semplice.
 - Direzione prodotto: app generalista, e il prodotto è l'esperienza d'uso in stile cyberpunk (alla Blade Runner): schede visuali, ingrandire, selezionare.
 - I segreti (chiave Gemini, token GitHub, token Spotify) stanno solo nelle impostazioni dell'app, mai in chat né nel repo.
+- Radio: il DJ parla sopra la musica (scelta di Valerio, 12 dic), sapendo che la regola III.7 della Developer Policy Spotify vieta di sovrapporre audio ai brani: resta un uso privato con al massimo 5 utenti (lui e amici, ognuno con Premium e la propria chiave Gemini, aggiunti in User Management). Niente spot di marchi veri su Spotify. Il prodotto commerciale andrebbe su musica con licenza (web radio SIAE/SCF): vedi il business plan.
 
 ## Vincoli tecnici noti
 
@@ -53,5 +54,5 @@ Prossimo passo: punto 1.
 
 - 10 dic: nasce l'app ("Lente", poi "Esper", poi "Enhance"). In giornata: registro d'uso con invio automatico, pagine senza scroll, niente parola di attivazione, agente generalista con strumenti generici, sessioni Gemini solo mentre parli, passaggio automatico di modello quando finisce la quota, tolta la ricerca Google (quota 1011), permessi Spotify riportati a quelli funzionanti, niente ridisegni a raffica, solo voce con risposte nel pop-up, niente comandi ripetuti né note doppie in memoria (v22).
 - 11 dic: aggiunti `tools/log.py` ed `e2e.py`. Letto il registro del 10 dic (vedi problemi aperti). Discussa la direzione prodotto: app generalista, l'esperienza come prodotto. Creato questo file.
-- 12 dic sera: tasto RADIO (v30). Audio verso il Fire Stick con CastBay (AirPlay, sideload da F-Droid): Spotify funziona; gli MP3 aperti in Safari no, perché passa solo il link e CastBay non legge quel file.
+- 12 dic sera: business plan della radio (artifact Docs «Business plan: radio AI anni 80»); tolto il modello di riserva spento e aggiunte indicazioni per gli amici nelle impostazioni (v31). Tasto RADIO (v30). Audio verso il Fire Stick con CastBay (AirPlay, sideload da F-Droid): Spotify funziona; gli MP3 aperti in Safari no, perché passa solo il link e CastBay non legge quel file.
 - 11-12 dic: ricerca Spotify robusta (v23), tolto il Client ID predefinito (v24), prova guidata con l'app vera (v26) e prima prova riuscita, un cambio di schermo per richiesta (v27), banco di prova con Gemini e Spotify veri (v28, in attesa dei domini), radio MVP con lettore nella pagina e voce che parla sopra la musica (v29).
