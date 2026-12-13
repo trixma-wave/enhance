@@ -199,7 +199,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read streaming';
-const VERSION = 'v32 · 13 dic 18:00';
+const VERSION = 'v33 · 13 dic 18:05';
 const cfg = () => ({
   cid: store.get('cid',''), gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -487,7 +487,7 @@ const noteKey = t => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').tr
   if(out.length !== mem.length) store.set('memoria', out); }
 /* ---------- Lettore Spotify nella pagina (Web Playback SDK, serve Premium) e voce del modello ----------
    La musica può suonare qui dentro: così la voce del modello, quando è accesa, le parla sopra abbassandola. */
-let player = null, playerId = '', lastState = null, voce = false, octx = null, playAt = 0, duckT = null, voiceSrc = [];
+let player = null, playerId = '', lastState = null, voce = false, voceRuolo = '', octx = null, playAt = 0, duckT = null, voiceSrc = [];
 function loadPlayer(){
   if(player || document.getElementById('spsdk') || !store.get('tok', null)) return;
   window.onSpotifyWebPlaybackSDKReady = () => {
@@ -599,7 +599,7 @@ const ACTIONS = {
     store.set('memoria', mem); journal('memoria', {aggiunta:t}); return {ok:true, note:mem.length};
   },
   async rispondi({testo}){ answer(testo); return {ok:true, mostrato:'pop-up'}; },
-  async voce({attiva}){ voce = !!attiva; journal('voce', {attiva:voce}); if(!voce) stopVoice(); radioUi(); return {voce, lettore_enhance:playerId ? 'pronto' : 'non disponibile'}; },
+  async voce({attiva, ruolo}){ voce = !!attiva; voceRuolo = voce ? String(ruolo || voceRuolo || '').slice(0, 300) : ''; journal('voce', {attiva:voce, ruolo:voceRuolo}); if(!voce) stopVoice(); radioUi(); return {voce, lettore_enhance:playerId ? 'pronto' : 'non disponibile'}; },
   async avvisa({testo}){ fail(String(testo || 'Non posso farlo.').slice(0, 220)); return {ok:true}; }
 };
 
@@ -616,7 +616,7 @@ const TOOLS = [
   {name:'web', description:'Legge una pagina o un’API web (GET). Funziona solo con siti che permettono la lettura dal browser (CORS), per esempio le API di Wikipedia e Wikimedia Commons con origin=*. Utile per immagini e dati fuori da Spotify.', parameters:S({url:{type:'string'}}, ['url'])},
   {name:'memoria', description:'Memoria persistente sulle preferenze e i gusti dell’utente, inclusa nelle tue istruzioni a ogni sessione. aggiungi una nota breve; togli la nota numero N se non vale più.', parameters:S({azione:{type:'string', enum:['aggiungi','togli']}, nota:{type:'string'}, numero:{type:'integer'}}, ['azione'])},
   {name:'rispondi', description:'Risponde a una domanda dell’utente con un pop-up sopra lo schermo, che resta finché non riparla. Poche frasi, in italiano. Non cambia ciò che è mostrato sotto.', parameters:S({testo:{type:'string'}}, ['testo'])},
-  {name:'voce', description:'Accende o spegne la tua voce ad alta voce (di base è spenta). Accendila solo quando l’utente chiede che tu parli, per esempio una radio con DJ o un racconto; spegnila quando chiede di smettere. Con la voce accesa vale la stessa regola di sempre: prima agisci, poi parli; per una radio fai partire subito la musica e presentala mentre suona. Parli sopra la musica del lettore Enhance, che si abbassa mentre parli, e ricevi messaggi «[evento lettore]» quando parte un brano o la musica finisce: decidi tu cosa fare, anche niente.', parameters:S({attiva:{type:'boolean'}}, ['attiva'])},
+  {name:'voce', description:'Accende o spegne la tua voce ad alta voce (di base è spenta). Accendila solo quando l’utente chiede che tu parli, per esempio una radio con DJ o un racconto; spegnila quando chiede di smettere. Con la voce accesa vale la stessa regola di sempre: prima agisci, poi parli; per una radio fai partire subito la musica e presentala mentre suona. Parli sopra la musica del lettore Enhance, che si abbassa mentre parli, e ricevi messaggi «[evento lettore]» quando parte un brano o la musica finisce: decidi tu cosa fare, anche niente.', parameters:S({attiva:{type:'boolean'}, ruolo:{type:'string', description:'chi sei mentre parli, in una frase (es. DJ di una radio americana anni 80 che presenta i brani): l’app te lo ricorda anche dopo una pausa'}}, ['attiva'])},
   {name:'avvisa', description:'L’unico modo di parlare all’utente: legge ad alta voce un messaggio breve. Solo se non puoi fare ciò che chiede.', parameters:S({testo:{type:'string'}}, ['testo'])}
 ];
 
@@ -628,7 +628,7 @@ function systemText(){
     'La voce è riservata ai fallimenti: avvisa solo quando nessuna combinazione di strumenti può riuscire. Tutto il resto va sullo schermo: le risposte alle domande (perché, come, cosa ne pensi, chi è…) con rispondi, in un pop-up; i contenuti con mostra. Se una frase non è una richiesta, non fare niente. Eccezione: se l’utente chiede che tu parli (una radio, un racconto…), accendi lo strumento voce e parla ad alta voce finché non chiede di smettere.',
     'Strumenti: spotify (tutta la Web API, con l’opzione di disegnare la risposta), web (API e pagine leggibili dal browser), mostra, rispondi, pagina, evidenzia, memoria, voce, avvisa.',
     playerId ? `L’app è anche un lettore Spotify chiamato «Enhance» (device_id ${playerId}): la musica che suona lì esce da questa console, e la tua voce, se accesa, ci passa sopra.` : '',
-    voce ? 'La tua voce è accesa: parli ad alta voce, come ha chiesto l’utente.' : '',
+    voce ? `La tua voce è accesa: parli ad alta voce, come ha chiesto l’utente.${voceRuolo ? ' Il tuo ruolo: ' + voceRuolo + '. Restaci anche quando arriva un «[evento lettore]».' : ''}` : '',
     'Gli elementi a schermo sono numerati e spesso hanno un uri Spotify: i riferimenti dell’utente ("il terzo", "quello rosso", "l’ultimo") indicano quelli.',
     'Note sulla Spotify Web API in modalità sviluppo (2026): /search accetta limit fino a 10; non esistono endpoint di raccomandazioni, quindi i consigli li costruisci tu con la tua conoscenza musicale e i dati dell’utente.',
     'Impara l’utente: quando ti corregge, esprime un gusto o dice come vuole le cose, salvalo con memoria in una frase breve e generale. Usa ciò che sai per interpretare le richieste future. Non salvare dati sensibili.',
@@ -956,7 +956,7 @@ $('radio').addEventListener('click', async () => {
   try{ octx?.resume(); player?.activateElement(); }catch(e){}
   if(!armed) await arm();
   if(!armed) return;
-  const t = 'Fai partire la radio: musica degli anni 80 nel lettore Enhance e tu come DJ di una radio americana di quegli anni, con la voce accesa. Scegli tu i brani, anche in base ai miei gusti.';
+  const t = 'Fai partire la radio: musica degli anni 80 e tu come DJ di una radio americana di quegli anni, con la voce accesa. Scegli tu i brani, anche in base ai miei gusti.';
   heard(t); sendText(t);
 });
 $('logCopy').addEventListener('click', async () => { try{ await navigator.clipboard.writeText(journalText()); $('logCopy').textContent = 'Copiato'; }catch(e){ $('logCopy').textContent = 'Non riuscito'; } setTimeout(() => $('logCopy').textContent = 'Copia registro', 2000); });
