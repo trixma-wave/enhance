@@ -199,7 +199,7 @@ const safeImg = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '
 if(!store.get('wakeMigrated', false)){ if(store.get('wake','') === 'computer') store.set('wake',''); store.set('wakeMigrated', true); }
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-library-read user-library-modify user-top-read user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-follow-read streaming';
-const VERSION = 'v31 · 12 dic 21:55';
+const VERSION = 'v32 · 13 dic 18:00';
 const cfg = () => ({
   cid: store.get('cid',''), gkey: store.get('gkey',''),
   model: store.get('model','gemini-3.8-live'), wake: store.get('wake','')
@@ -495,19 +495,19 @@ function loadPlayer(){
     player.addListener('ready', ({device_id}) => { playerId = device_id; journal('lettore', {stato:'pronto'}); });
     player.addListener('not_ready', () => { playerId = ''; });
     for(const k of ['initialization_error', 'authentication_error', 'account_error', 'playback_error']) player.addListener(k, e => journal('lettore', {stato:k, msg:String(e.message || '').slice(0, 120)}));
-    player.addListener('player_state_changed', playerEvent);
     player.connect();
   };
   const sc = document.createElement('script'); sc.id = 'spsdk'; sc.src = 'https://sdk.scdn.co/spotify-player.js'; document.head.appendChild(sc);
 }
-// Con la voce accesa il modello sente cosa fa il lettore: un brano partito da solo o la musica finita.
-function playerEvent(s){
-  const prev = lastState; lastState = s;
-  const t = s?.track_window?.current_track, p = prev?.track_window?.current_track;
-  if(!voce || !armed || paused || !t || !p) return;
-  const chi = `«${t.name}» di ${(t.artists || []).map(a => a.name).join(', ')}`;
-  if(t.uri !== p.uri && !s.paused && Date.now() - lastToolAt > 5000) sendText(`[evento lettore] È partito ${chi}.`);
-  else if(!prev.paused && s.paused && s.position === 0) sendText(`[evento lettore] ${chi} è finito e la musica si è fermata.`);
+// Con la voce accesa il modello sente cosa fa Spotify, su qualsiasi dispositivo: un brano partito da solo o la musica finita.
+// Lo stato arriva dal controllo periodico di «in riproduzione» (pollNow).
+function playerEvent(d){
+  const prev = lastState; lastState = d?.item ? {uri:d.item.uri, playing:!!d.is_playing, pos:d.progress_ms || 0, dur:d.item.duration_ms || 0, item:d.item} : null;
+  const s = lastState;
+  if(!voce || !armed || paused || !prev) return;
+  const t = (s || prev).item, chi = `«${t.name}» di ${(t.artists || []).map(a => a.name).join(', ')}`;
+  if(s && s.uri !== prev.uri && s.playing && Date.now() - lastToolAt > 5000) sendText(`[evento lettore] È partito ${chi}.`);
+  else if(prev.playing && (!s || (!s.playing && (s.pos < 2000 || s.pos > s.dur - 4000)))) sendText(`[evento lettore] ${chi} è finito e la musica si è fermata.`);
 }
 function playVoice(b64){
   if(!voce || !octx) return;
@@ -616,7 +616,7 @@ const TOOLS = [
   {name:'web', description:'Legge una pagina o un’API web (GET). Funziona solo con siti che permettono la lettura dal browser (CORS), per esempio le API di Wikipedia e Wikimedia Commons con origin=*. Utile per immagini e dati fuori da Spotify.', parameters:S({url:{type:'string'}}, ['url'])},
   {name:'memoria', description:'Memoria persistente sulle preferenze e i gusti dell’utente, inclusa nelle tue istruzioni a ogni sessione. aggiungi una nota breve; togli la nota numero N se non vale più.', parameters:S({azione:{type:'string', enum:['aggiungi','togli']}, nota:{type:'string'}, numero:{type:'integer'}}, ['azione'])},
   {name:'rispondi', description:'Risponde a una domanda dell’utente con un pop-up sopra lo schermo, che resta finché non riparla. Poche frasi, in italiano. Non cambia ciò che è mostrato sotto.', parameters:S({testo:{type:'string'}}, ['testo'])},
-  {name:'voce', description:'Accende o spegne la tua voce ad alta voce (di base è spenta). Accendila solo quando l’utente chiede che tu parli, per esempio una radio con DJ o un racconto; spegnila quando chiede di smettere. Con la voce accesa parli sopra la musica del lettore Enhance, che si abbassa mentre parli, e ricevi messaggi «[evento lettore]» quando parte un brano o la musica finisce: decidi tu cosa fare, anche niente.', parameters:S({attiva:{type:'boolean'}}, ['attiva'])},
+  {name:'voce', description:'Accende o spegne la tua voce ad alta voce (di base è spenta). Accendila solo quando l’utente chiede che tu parli, per esempio una radio con DJ o un racconto; spegnila quando chiede di smettere. Con la voce accesa vale la stessa regola di sempre: prima agisci, poi parli; per una radio fai partire subito la musica e presentala mentre suona. Parli sopra la musica del lettore Enhance, che si abbassa mentre parli, e ricevi messaggi «[evento lettore]» quando parte un brano o la musica finisce: decidi tu cosa fare, anche niente.', parameters:S({attiva:{type:'boolean'}}, ['attiva'])},
   {name:'avvisa', description:'L’unico modo di parlare all’utente: legge ad alta voce un messaggio breve. Solo se non puoi fare ciò che chiede.', parameters:S({testo:{type:'string'}}, ['testo'])}
 ];
 
@@ -900,6 +900,7 @@ async function pollNow(){
   if(!store.get('tok', null) || document.hidden) return;
   try{
     const d = await sp('/me/player/currently-playing');
+    playerEvent(d);
     if(!d?.item){ $('np').hidden = true; $('npEmpty').hidden = false; return; }
     $('np').hidden = false; $('npEmpty').hidden = true;
     const im = pic(d.item.album?.images);
@@ -995,6 +996,7 @@ document.addEventListener('visibilitychange', () => {
   else { keepAwake(); pollNow(); resumeLive(); }
 });
 setInterval(pollNow, 6000);
+setInterval(() => { if(voce) pollNow(); }, 3000);  // con la voce accesa gli eventi arrivano prima
 setInterval(() => { syncJournal(); pushShots(); }, 60000);
 setInterval(() => {
   if(armed && !paused && !sleeping && ws && ready && Date.now() - Math.max(lastVoiceAt, lastToolAt, sessStart) > IDLE_MS) sleep();
